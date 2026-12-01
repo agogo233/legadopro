@@ -10,6 +10,7 @@ import io.legado.app.help.book.isRss
 import io.legado.app.help.book.isVideo
 import io.legado.app.ui.book.searchContent.SearchResult
 import kotlinx.serialization.SerialName
+import kotlinx.serialization.Transient
 import kotlinx.serialization.Serializable
 
 /** 应用内唯一类型化路由参数。平台入口不得再平行保存页面参数。 */
@@ -37,6 +38,9 @@ sealed interface AppRoute {
         val book: BookRef,
         val chapterIndex: Int? = null,
         val chapterPos: Int? = null,
+        /** 详情页目录章节点击的章位: 不持久化 (导航恢复后丢弃该次点击, 按路由书快照打开) */
+        @Transient val tocChapterIndex: Int? = null,
+        @Transient val tocChapterPos: Int? = null,
     ) : AppRoute
 
     @Serializable
@@ -52,10 +56,6 @@ sealed interface AppRoute {
     @Serializable
     @SerialName("tvbox")
     data object TvBox : AppRoute
-
-    @Serializable
-    @SerialName("manga_extension_repos")
-    data object MangaExtensionRepos : AppRoute
 
     @Serializable
     @SerialName("explore_show")
@@ -116,7 +116,31 @@ sealed interface AppRoute {
         val book: BookRef,
         val chapterIndex: Int? = null,
         val chapterPos: Int? = null,
+        /** 详情页目录章节点击的章位: 不持久化 (导航恢复后丢弃该次点击, 按路由书快照打开) */
+        @Transient val tocChapterIndex: Int? = null,
+        @Transient val tocChapterPos: Int? = null,
     ) : AppRoute
+
+    /**
+     * 外部交给我们的可直接播放音频 (本地文件 / content URI): 没有书、不查书源、
+     * 不拉目录、不落进度、不写书签。需要书源规则解析的网页地址不走这里。
+     *
+     * [url] 必须是已归一化的可播 URI (带 http/https/file/content scheme)。
+     */
+    @Serializable
+    @SerialName("audio_direct")
+    data class AudioDirect(
+        val url: String,
+        val title: String? = null,
+    ) : AppRoute {
+        /** 标题栏显示名: 显式标题优先, 否则取地址末段 (先切掉 fragment/query)。 */
+        val displayTitle: String
+            get() = title?.takeIf { it.isNotBlank() }
+                ?: url.substringBefore('#').substringBefore('?')
+                    .substringAfterLast('/').substringAfterLast('\\')
+                    .takeIf { it.isNotBlank() }
+                ?: url
+    }
 
     @Serializable
     @SerialName("video_play")
@@ -134,6 +158,14 @@ sealed interface AppRoute {
         val legacyBook: BookRef? = null,
         val chapterIndex: Int? = null,
         val chapterPos: Int? = null,
+        /**
+         * 首次打开小窗意图: openVideoPlayer JS 直投为 true 时宿主进现有系统小窗
+         * (desktop 忽略小窗意图, 普通现有窗口播放)。
+         */
+        val isFloat: Boolean = false,
+        /** 详情页目录章节点击的章位: 不持久化 (导航恢复后丢弃该次点击, 按路由书快照打开) */
+        @Transient val tocChapterIndex: Int? = null,
+        @Transient val tocChapterPos: Int? = null,
     ) : AppRoute {
         init {
             // 两个字段都没有 = 快照被写坏/伪造 (本项目两个 writer 都必带 target)。
@@ -166,10 +198,14 @@ sealed interface AppRoute {
                 book: BookRef,
                 chapterIndex: Int? = null,
                 chapterPos: Int? = null,
+                tocChapterIndex: Int? = null,
+                tocChapterPos: Int? = null,
             ): VideoPlay = VideoPlay(
                 target = VideoPlayTarget.FromBook(book),
                 chapterIndex = chapterIndex,
                 chapterPos = chapterPos,
+                tocChapterIndex = tocChapterIndex,
+                tocChapterPos = tocChapterPos,
             )
         }
     }
@@ -180,6 +216,9 @@ sealed interface AppRoute {
         val book: BookRef,
         val chapterIndex: Int? = null,
         val chapterPos: Int? = null,
+        /** 详情页目录章节点击的章位: 不持久化 (导航恢复后丢弃该次点击, 按路由书快照打开) */
+        @Transient val tocChapterIndex: Int? = null,
+        @Transient val tocChapterPos: Int? = null,
     ) : AppRoute
 
     @Serializable
@@ -389,6 +428,22 @@ sealed interface BookRef {
 }
 
 /**
+ * 书籍来源标识: 内容身份 = 书址 + 来源 (单页导航/换内容判定用)。
+ *
+ * 搜索书与书架行都取自身 origin; 不从 Book 的可变字段反推。
+ */
+val BookRef.originKey: String
+    get() = when (this) {
+        is BookRef.Stored -> value.origin
+        is BookRef.Search -> value.origin
+    }
+
+/** 内容身份 (书): 书址 + 来源。两个不可变值, 由路由快照拍下后冻结。 */
+data class BookContentKey(val bookUrl: String, val origin: String)
+
+val BookRef.contentKey: BookContentKey get() = BookContentKey(bookUrl, originKey)
+
+/**
  * Book → 路由可序列化快照。
  *
  * # 拷贝契约 (2026-08: 去掉内部 copy)
@@ -405,14 +460,28 @@ fun SearchBook.toRouteRef(): BookRef = BookRef.Search(this)
 fun Book.toReadRoute(): AppRoute = toRouteRef().toReadRoute()
 
 // 由 BookRef 构造阅读类路由, 保留 chapterIndex/chapterPos (供 OpenBook/OpenReader 外部启动定位章节)
-fun BookRef.toReadRoute(chapterIndex: Int? = null, chapterPos: Int? = null): AppRoute {
+// 与 tocChapterIndex/tocChapterPos (详情页目录章节点击, 不持久化, 进度写入归目标页)
+fun BookRef.toReadRoute(
+    chapterIndex: Int? = null,
+    chapterPos: Int? = null,
+    tocChapterIndex: Int? = null,
+    tocChapterPos: Int? = null,
+): AppRoute {
     val book = asBook()
     return when {
-        book.isAudio -> AppRoute.AudioPlay(this, chapterIndex, chapterPos)
-        book.isVideo -> AppRoute.VideoPlay(this, chapterIndex, chapterPos)
-        book.isImage -> AppRoute.MangaReader(this, chapterIndex, chapterPos)
+        book.isAudio -> AppRoute.AudioPlay(
+            this, chapterIndex, chapterPos, tocChapterIndex, tocChapterPos,
+        )
+        book.isVideo -> AppRoute.VideoPlay(
+            this, chapterIndex, chapterPos, tocChapterIndex, tocChapterPos,
+        )
+        book.isImage -> AppRoute.MangaReader(
+            this, chapterIndex, chapterPos, tocChapterIndex, tocChapterPos,
+        )
         book.isRss -> AppRoute.ReadRss(this)
-        else -> AppRoute.Reader(this, chapterIndex, chapterPos)
+        else -> AppRoute.Reader(
+            this, chapterIndex, chapterPos, tocChapterIndex, tocChapterPos,
+        )
     }
 }
 

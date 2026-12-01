@@ -6,12 +6,16 @@ import androidx.compose.material.IconButton
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -23,9 +27,10 @@ import io.legado.app.help.config.AppConfigProviders
 import io.legado.app.ui.about.AppLogDialog
 import io.legado.app.ui.book.bookmark.BookmarkDialog
 import io.legado.app.ui.book.video.VideoPlayScreenModel
-import io.legado.app.ui.book.video.VideoPlayUiEvent
 import io.legado.app.ui.book.video.VideoPlayerHostContainer
 import io.legado.app.ui.book.video.VideoPlayerScreenContent
+import io.legado.app.ui.compose.component.AlertButton
+import io.legado.app.ui.compose.component.AppAlertDialog
 import io.legado.app.ui.compose.component.OverflowMenu
 import io.legado.app.ui.compose.platform.AppBackHandler
 import io.legado.app.ui.compose.platform.AppShortcutHandler
@@ -36,6 +41,7 @@ import io.legado.app.ui.compose.platform.rememberPainter
 import io.legado.app.ui.compose.theme.AppTheme
 import io.legado.app.ui.root.AppNavigator
 import io.legado.app.ui.root.AppRoute
+import io.legado.app.ui.root.BookRef
 import io.legado.app.ui.root.ImportStageDialog
 import io.legado.app.ui.root.PlatformCapabilityProviders
 import io.legado.app.ui.root.OnRouteLifecycle
@@ -43,13 +49,18 @@ import io.legado.app.ui.root.RouteEntry
 import io.legado.app.ui.root.RouteResultPayload
 import io.legado.app.ui.root.RouteResults
 import io.legado.app.ui.root.ScreenModelStore
-import io.legado.app.ui.root.VideoPlayTarget
 import io.legado.app.ui.root.asBook
+import io.legado.app.ui.root.contentKey
 import io.legado.app.ui.root.toRouteRef
 import io.legado.app.utils.format
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import legado.ui.generated.resources.Res
+import legado.ui.generated.resources.add_to_bookshelf
 import legado.ui.generated.resources.bookmark_add
+import legado.ui.generated.resources.cancel
+import legado.ui.generated.resources.check_add_bookshelf
 import legado.ui.generated.resources.copy_play_url
 import legado.ui.generated.resources.edit_book_source
 import legado.ui.generated.resources.full_screen
@@ -58,6 +69,7 @@ import legado.ui.generated.resources.in_favorites
 import legado.ui.generated.resources.log
 import legado.ui.generated.resources.login
 import legado.ui.generated.resources.out_favorites
+import legado.ui.generated.resources.ok
 import legado.ui.generated.resources.refresh
 import legado.ui.generated.resources.review
 import legado.ui.generated.resources.set_book_variable
@@ -80,8 +92,7 @@ import org.jetbrains.compose.resources.stringResource
  * - 菜单项 (fullScreen/login/copyPlayUrl/sourceVar/bookVar/editSource/review/bookmark/log) →
  *   ScreenModel 方法 (平台能力走 PlatformCapabilityProviders, 平台专属 Dialog 占位)
  *
- * 平台专属能力 (播放器渲染层 videoRenderSlot + 播放控制实现 + 横竖屏切换) 待下沉,
- * 下沉前 videoRenderSlot 用空 Composable 占位, 播放控制方法为空实现。
+ * 播放器渲染与横竖屏切换由当前平台的 VideoPlayPlatformProvider 提供。
  */
 @Composable
 fun VideoPlayRoute(
@@ -90,31 +101,31 @@ fun VideoPlayRoute(
     screenModelStore: ScreenModelStore,
 ) {
     val route = entry.route as AppRoute.VideoPlay
-    // BookRef -> Book, 导航时再 toRouteRef() 转回 (防御性拷贝, 避免与路由持有对象别名)。
-    // asBook() 每次调用都 copy() 新实例, 若不 remember 固定, 路由每次重组 book 都变,
-    // LaunchedEffect(book) 会反复重启 → 重拉章节/重跑 JS header 规则 (调窗即报 js 错)。
-    // 外部直投 ([VideoPlayTarget.Direct]) 没有书 → null, 依赖书的入口整块不参与。
+    // 路由持有书籍对象，按路由身份固定初始化参数；直投目标没有书籍。
     val book = remember(route) { route.book?.asBook() }
 
     val screenModel = screenModelStore.getOrCreateTyped(entry) { VideoPlayScreenModel() }
     // 宿主重建后保留的模型按当前平台实例重绑 (旧界面的播放器/窗口入口不得沿用)
     LaunchedEffect(screenModel) { screenModel.rebindHost() }
     val state by screenModel.state.collectAsState()
+    // 画面显示比例 (宽/高): 竖屏视频的播放区按 1:1 (见 VideoPlayerScreenContent)
+    val videoAspectRatio by screenModel.videoAspectRatio.collectAsState()
     val scope = rememberCoroutineScope()
 
-    // 用路由持有的 Book 初始化章节状态 (bookName/chapterTitle/curChapterIndex/inShelf);
-    // chapterIndex/chapterPos 用于书签/目录回传定位 (对照 AudioPlayUiEvent.Init)。
-    // 直投形态则走 PlayDirect, 不携书也不查书源。
-    LaunchedEffect(book) {
-        when (val target = route.playTarget) {
-            is VideoPlayTarget.FromBook -> screenModel.dispatch(
-                VideoPlayUiEvent.ShowBook(target.book, route.chapterIndex, route.chapterPos)
-            )
-
-            is VideoPlayTarget.Direct -> screenModel.dispatch(
-                VideoPlayUiEvent.PlayDirect(target)
-            )
-        }
+    // 按完整播放目标接纳内容 (单页复用后同一模型换目标): 同一本书/同一媒体输入不重装,
+    // 同书新章/位置走轻量定位, 另一书/来源变化/直投↔书/地址或请求头或 mime 变化走完整交接。
+    // 键里不带 Book 对象: Book 是可变实体, 同一本书加载后字段会变 (会误触发重装)。
+    LaunchedEffect(
+        route.playTarget, route.chapterIndex, route.chapterPos,
+        route.tocChapterIndex, route.tocChapterPos,
+    ) {
+        screenModel.acceptRouteTarget(
+            target = route.playTarget,
+            chapterIndex = route.tocChapterIndex ?: route.chapterIndex,
+            chapterPos = route.tocChapterPos ?: route.chapterPos,
+            isSearchBook = route.book is BookRef.Search,
+            tocChapter = route.tocChapterIndex != null,
+        )
     }
 
     // 计时 + 落库上传 (对照 app onResume/onPause; onCleared 兜底释放播放器)。
@@ -131,37 +142,23 @@ fun VideoPlayRoute(
         navigator.resultsFor(entry.id).collect { result ->
             when (result.key) {
                 RouteResults.TOC -> {
-                    // 目录/书签回传章节定位: 写回 Book + 落库 + 加载章节 (对照 app openChapter)
+                    // 目录/书签回传当前书章位并加载章节 (保留本页原有进度保存时点)
                     (result.payload as? RouteResultPayload.Toc)?.let { toc ->
-                        screenModel.shared.curBook?.let { book ->
-                            scope.launch {
-                                // 先持久化 chapterIndex/chapterPos (写 Book + DB + Preference)
-                                screenModel.shared.applyChapterOverride(
-                                    book, toc.chapterIndex, toc.chapterPos
-                                )
-                                // 再加载章节并指定起播位置 (persistProgress=false 避免覆盖刚写入的
-                                // durChapterPos; 位置必须随 loadChapter 显式传，上一版只写库、
-                                // 装载端不读 → 书签/目录的“跳到 xx 秒”对视频完全失效)
-                                screenModel.shared.loadChapter(
-                                    toc.chapterIndex,
-                                    persistProgress = false,
-                                    seekPositionMs = toc.chapterPos.coerceAtLeast(0).toLong(),
-                                )
-                            }
-                        }
+                        // 本页目录/书签回传是用户显式章节选择: 与选集点击同源登记 carrier
+                        // 后走既有 loadChapter 注册 (接受即取消在飞 initJob); persistProgress=
+                        // false 避免覆盖刚写入的 durChapterPos, 负值 = 片尾编码原样保留
+                        screenModel.onRouteChapterSelected(toc.chapterIndex, toc.chapterPos)
                     }
                 }
 
                 RouteResults.CHANGE_SOURCE -> {
-                    // 换源回传新 source + book + toc: 迁移落库并用外部章节初始化
+                    // 换源回传新 source + book + toc: 迁移落库并冻结新源身份后按外部章节装载
                     (result.payload as? RouteResultPayload.ChangeSource)?.let { cs ->
                         scope.launch {
                             screenModel.shared.curBook?.changeSourceTo(
                                 cs.book, cs.toc, !cs.book.isNotShelf
                             )
-                            screenModel.shared.initWithExternalChapters(
-                                cs.book, cs.source, cs.toc, cs.book.durChapterIndex
-                            )
+                            screenModel.onSourceChanged(cs.book, cs.source, cs.toc)
                         }
                     }
                 }
@@ -183,9 +180,8 @@ fun VideoPlayRoute(
                     if (result.payload is RouteResultPayload.Deleted) {
                         navigator.pop(RouteResultPayload.Deleted)
                     } else {
-                        screenModel.shared.curBook?.let { b ->
-                            screenModel.dispatch(VideoPlayUiEvent.UpdateInShelf(!b.isNotShelf))
-                        }
+                        // 只同步新书名与在架状态: 重装源/切章/重置进度会把正在播的内容丢掉
+                        screenModel.onBookInfoReturned()
                     }
                 }
             }
@@ -199,29 +195,92 @@ fun VideoPlayRoute(
     // 画中画真实态 (支持的端): 小窗内标题栏/选集网格同全屏一样整体隐藏, 只留画面;
     // 进入请求期同样按小窗渲染 —— 系统过渡动画拿到的那一帧不能还挂着标题栏与选集网格
     val pipEntering by screenModel.pipEntering.collectAsState()
-    val isPip = screenModel.platform?.rememberIsInPictureInPicture() == true || pipEntering
+    val pipState = screenModel.platform?.rememberIsInPictureInPicture(screenModel.controller)
+    val isPip = pipState == true || pipEntering
 
     // 返回栈由导航器统一管理; 对照 Activity onBackPressedDispatcher 返回逻辑
     // (系统级全屏与窗口内全屏互斥: 当前是哪种全屏就退哪种, 退全屏后下次 ESC 才 pop)
-    val onBack: () -> Unit = {
+    // 未入架书退出确认复用阅读页同一套: 同一开关、同一组文案、同样的入架/退出动作。
+    // 判定只有这一份: 标题栏返回钮与系统返回键/ESC/手势共用 (两套判定会漂移)
+    var showAddToShelfConfirm by remember { mutableStateOf(false) }
+    val backAction: () -> Unit = {
         val s = screenModel.state.value
         when {
             systemFullScreen -> screenModel.setSystemFullScreen(false)
             s.isFullScreen -> screenModel.setFullScreen(false)
+            !s.isDirect && screenModel.shared.curBook?.isNotShelf == true &&
+                AppConfigProviders.get().showAddToShelfAlert -> showAddToShelfConfirm = true
+
             else -> navigator.pop()
         }
     }
-    // 全屏时系统返回先退全屏 (对照 Activity onBackPressedDispatcher: isFullScreen -> applyFullScreen(false));
+    val onBack: () -> Unit = backAction
     // 两种全屏互斥, 同时只可能有一种激活; 非栈顶不拦截 (栈内页面全程留在 Composition)
     val backStack by navigator.backStack.collectAsState()
     val isTopEntry = backStack.lastOrNull()?.id == entry.id
-    AppBackHandler(enabled = isTopEntry && (state.isFullScreen || systemFullScreen)) {
-        val s = screenModel.state.value
-        when {
-            systemFullScreen -> screenModel.setSystemFullScreen(false)
-            s.isFullScreen -> screenModel.setFullScreen(false)
+    SideEffect {
+        if (navigator.backStack.value.lastOrNull()?.id == entry.id) {
+            screenModel.platform?.bindCurrentVideo(screenModel.controller)
         }
     }
+
+    // 自动小窗 (openVideoPlayer isFloat=true): saveable「初始意图已接纳」事实在武装时记一次,
+    // 进程重建后已接纳即不再武装 (不补开旧意图), 重开页面 = 新路由实例 = 新事实;
+    // 同址重开的 true 请求不受该事实限制, 由 LegadoApp 的 openVideoPlayer 入口再武装。
+    var autoPipInitialAccepted by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(screenModel, route.isFloat) {
+        if (route.isFloat && !autoPipInitialAccepted) {
+            autoPipInitialAccepted = true
+            screenModel.armAutoPictureInPicture(route.playTarget)
+        }
+    }
+    val currentPipState by rememberUpdatedState(pipState)
+    val currentStartable by rememberUpdatedState(
+        screenModel.platform?.rememberPictureInPictureStartable(screenModel.controller)
+    )
+
+    // 自动小窗触发: 参与小窗的平台, 真实装源 + 平台必需前提齐备后, 走与手动钮同一条进入
+    // 序列。等待只绑在当前待发目标上 (换目标/页面销毁即取消), 消费即清空; 已在系统小窗时
+    // 请求即达成, 不调用进入 (用户关窗后无新 true 不补开)。媒体就绪取当前控制器自己的
+    // 播放态流: 缓冲/未就绪时判 false 后, READY 会再发一次让它继续 (不再读 StateFlow.value
+    // 的瞬时快照); 画面比例不设门槛 (纯音频/未知分辨率由 Android buildPipParams 按 16:9
+    // 收敛, 手动路径同款)。
+    val pendingAutoPipTarget by rememberUpdatedState(screenModel.autoPipRequestTarget)
+    val pipController = screenModel.controller
+    if (screenModel.platform?.participatesInPictureInPicture == true && pipController != null) {
+        LaunchedEffect(screenModel, pendingAutoPipTarget, pipController) {
+            if (pendingAutoPipTarget == null) return@LaunchedEffect
+            combine(
+                pipController.playback,
+                snapshotFlow {
+                    // 待发必须归属当前已接纳内容 (按冻结内容身份比对, 不看路由快照其它字段),
+                    // 且本页仍是栈顶; 未在窗时还要求请求期未结束且平台当前可起。
+                    val ownedAndTop = screenModel.autoPipRequestTarget != null &&
+                        screenModel.isAutoPipRequestOwnedByAccepted() &&
+                        backStack.lastOrNull()?.id == entry.id
+                    val inPictureInPicture = currentPipState == true
+                    val startable = !pipEntering && (currentStartable ?: true)
+                    Triple(ownedAndTop, inPictureInPicture, startable)
+                },
+            ) { playing, gates ->
+                val (owned, inPictureInPicture, startable) = gates
+                // 媒体就绪: 本代输入已发布且播放器不处于未就绪/缓冲
+                val mediaReady = !playing.idle && !playing.isBuffering &&
+                    screenModel.shared.hasCurrentInput
+                if (owned && (inPictureInPicture || (startable && mediaReady))) gates else null
+            }.filterNotNull().collect { (_, inPictureInPicture, _) ->
+                if (screenModel.consumeAutoPictureInPictureRequest(inPictureInPicture)) {
+                    if (!inPictureInPicture) {
+                        screenModel.enterPictureInPicture(scope) {
+                            navigator.backStack.value.lastOrNull()?.id == entry.id &&
+                                screenModel.isAcceptedMediaReady()
+                        }
+                    }
+                }
+            }
+        }
+    }
+    AppBackHandler(enabled = isTopEntry) { backAction() }
 
     // 视频页键盘快捷键 (方向键/空格): 走共享 AppShortcutHandler 快捷键栈分发。
     // 与音频页 AudioPlayRoute 同类问题一并收拢 (2026-08 用户实测: 原 handleMediaKeys
@@ -316,6 +375,7 @@ fun VideoPlayRoute(
     VideoPlayerScreenContent(
         bookName = state.bookName,
         curChapterIndex = state.curChapterIndex,
+        videoAspectRatio = videoAspectRatio,
         onBack = onBack,
         onPrevChapter = screenModel::onPrevChapter,
         onNextChapter = screenModel::onNextChapter,
@@ -323,7 +383,9 @@ fun VideoPlayRoute(
             val controller = screenModel.controller
             val platform = screenModel.platform
             if (controller != null && platform != null) {
-                VideoPlayerHostContainer(platform, controller, screenModel, modifier)
+                VideoPlayerHostContainer(platform, controller, screenModel, modifier) {
+                    navigator.backStack.value.lastOrNull()?.id == entry.id
+                }
             }
         },
         onTitleClick = onTitleClick,
@@ -377,6 +439,25 @@ fun VideoPlayRoute(
 
     // 导入链用户选择阶段 (webFile 书点"上架"时的下载导入): 阶段归模型, 本组合只呈现
     ImportStageDialog(screenModel.importStages)
+
+    // 未入架书退出确认 (与阅读页同一套文案与开关): 确定=入架留在本页, 取消=退出
+    if (showAddToShelfConfirm) {
+        screenModel.shared.curBook?.let { curBook ->
+            AppAlertDialog(
+                onDismissRequest = { showAddToShelfConfirm = false },
+                title = stringResource(Res.string.add_to_bookshelf),
+                message = stringResource(Res.string.check_add_bookshelf, curBook.name),
+                okButton = AlertButton(stringResource(Res.string.ok)) {
+                    screenModel.onToggleShelf()
+                    showAddToShelfConfirm = false
+                },
+                cancelButton = AlertButton(stringResource(Res.string.cancel)) {
+                    showAddToShelfConfirm = false
+                    navigator.pop()
+                },
+            )
+        }
+    }
 
     // 日志对话框 (对照 TocRoute AppLogDialog)
     if (showLogDialog) {

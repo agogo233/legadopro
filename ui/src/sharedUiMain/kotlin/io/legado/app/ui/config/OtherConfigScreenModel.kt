@@ -6,12 +6,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-/** 其它设置页的七个动态摘要。 */
+/** 其它设置页的六个动态摘要。 */
 data class OtherConfigUiState(
     val userAgentSummary: String = "",
     val bookTreeUriSummary: String = "",
     val checkSourceSummary: String = "",
-    val bitmapCacheSummary: String = "",
     val preDownloadSummary: String = "",
     val webPortSummary: String = "",
     val threadCountSummary: String = "",
@@ -36,10 +35,6 @@ class OtherConfigScreenModel : ScreenModel {
 
     fun updateCheckSourceSummary(summary: String) {
         _state.update { it.copy(checkSourceSummary = summary) }
-    }
-
-    fun updateBitmapCacheSummary(summary: String) {
-        _state.update { it.copy(bitmapCacheSummary = summary) }
     }
 
     fun updatePreDownloadSummary(summary: String) {

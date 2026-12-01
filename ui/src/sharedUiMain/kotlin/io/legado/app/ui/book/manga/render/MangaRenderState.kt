@@ -27,9 +27,12 @@ import androidx.compose.ui.util.lerp
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookSource
 import io.legado.app.help.coroutine.IoDispatcher
+import io.legado.app.ui.book.manga.ChapterMoveOwner
 import io.legado.app.ui.book.manga.config.MangaColorFilterConfig
 import io.legado.app.ui.book.manga.entities.BaseMangaPage
 import io.legado.app.ui.book.manga.entities.MangaPage
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -64,6 +67,8 @@ class MangaRenderState {
     var contentBookUrl by mutableStateOf("")
     /** [items] 所属内容批次的装载代际 (同一组合赋值), 与 [contentBookUrl] 配套核对 */
     var contentGeneration by mutableStateOf(0)
+    /** 当前活动章节索引 (同一组合赋值): 拖动定位生效一刻核对申请是否仍属当前活动章 */
+    var curChapterIndex by mutableStateOf(0)
     var horizontal by mutableStateOf(false)
     var colorFilterConfig by mutableStateOf(MangaColorFilterConfig())
     var grayEnabled by mutableStateOf(false)
@@ -73,14 +78,20 @@ class MangaRenderState {
     var bookSource: BookSource? = null
 
     // ---- 由调用方注入的回调 ----
+    /** 期望 owner 是否与共享实时状态一致 (Content 注入的只读查询, 无锁/token/IO);
+     *  拖动定位 resolve 生效一刻与滚动生效回执前核对真实当前 owner */
+    var isOwnerCurrent: (ChapterMoveOwner) -> Boolean = { false }
     var onAction: (Int) -> Unit = {}
     var onLongTap: () -> Boolean = { false }
     /**
      * 居中页变化。第二参 = 本次上报是否来自 items 重建后的"按 key 重锚"而非真实滚动
      * (见 [MangaRenderLayer] 内的基线判定): 重锚不代表用户滚动, 不得据此跨章,
      * 但它携带的页码是有效的, 调用方应照常同步章内页码。
+     * 第三参 = 事件产生帧同批冻结的渲染批次 owner (item/活动章/书/源/代际同帧取),
+     * 接收方据此丢弃迟到事件, 不从回调执行时的活值拼装。
      */
-    var onCenterItemChanged: (Int, Boolean) -> Unit = { _, _ -> }
+    var onCenterItemChanged: (BaseMangaPage, Boolean, ChapterMoveOwner) -> Unit =
+        { _, _, _ -> }
     var onScrollIdle: () -> Unit = {}
     var onAutoPageTick: () -> Unit = {}
     var onGifTurnPage: () -> Boolean = { false }
@@ -321,15 +332,49 @@ class MangaRenderState {
         val onApplied: (() -> Unit)? = null,
     )
 
-    var pendingScroll by mutableStateOf<PendingScroll?>(null)
+    /** 登记的安装/丢弃/提交串行锁: 核验身份、置空与回执在同一临界区内原子完成 */
+    private val pendingScrollLock = SynchronizedObject()
+
+    var pendingScroll: PendingScroll? by mutableStateOf<PendingScroll?>(null)
+        private set
 
     /**
      * 登记定位 (原 scrollToPositionWithOffset)；[onApplied] 在定位生效后回调。
      * 下标不在此刻固化: [resolve] 在渲染层生效一刻按活列表重新解析, 避免"登记后 items 重建
      * (前章插入/移除), 裸下标被新列表错误解释"的漂移。
+     *
+     * @return 本次登记的请求对象 (消费/丢弃按引用身份; 登记在锁内原子安装)
      */
-    fun scrollToPosition(resolve: () -> Int?, onApplied: (() -> Unit)? = null) {
-        pendingScroll = PendingScroll(resolve, onApplied)
+    fun scrollToPosition(resolve: () -> Int?, onApplied: (() -> Unit)? = null): PendingScroll =
+        synchronized(pendingScrollLock) {
+            PendingScroll(resolve, onApplied).also { pendingScroll = it }
+        }
+
+    /** 只按引用身份丢弃登记: [expected] 仍是当前登记才置空; 已有新登记则不动。 */
+    fun discardPendingScroll(expected: PendingScroll): Boolean =
+        synchronized(pendingScrollLock) {
+            if (pendingScroll !== expected) {
+                false
+            } else {
+                pendingScroll = null
+                true
+            }
+        }
+
+    /**
+     * 只按引用身份提交成功: 身份核验与置空在锁内原子完成; 回执在锁外同步执行
+     * (回执链路会进进度门禁, 不得反向嵌套本锁)。登记仅限 Compose UI 线程
+     * (组合/事件回调), 置空与回执之间无挂起点, 不存在新登记插入的窗口;
+     * 新登记已出现时本调用已返回 false (不清新登记/不回执旧页)。
+     */
+    fun consumePendingScroll(expected: PendingScroll): Boolean {
+        val onApplied = synchronized(pendingScrollLock) {
+            if (pendingScroll !== expected) return false
+            pendingScroll = null
+            expected.onApplied
+        }
+        onApplied?.invoke()
+        return true
     }
 
     private fun viewportMainAxisSize(): Int {
@@ -412,39 +457,98 @@ class MangaRenderState {
     // 鸿蒙回填磁盘缓存)
 
     var preloadCount = 0
+    /**
+     * -1 不限制预载数量: 范围仍按 [onVisibleRangeChanged] 的现有方向取到 items 边界,
+     * 不改变触发时机, 也不预扫整本书。
+     */
+    var preloadUnlimited = false
+    /**
+     * 已预载批次的归属 (contentBookUrl to contentGeneration); null = 尚未为任何批次预载。
+     *
+     * 只用于预载簿记: 换书/换源后首尾可见 index 可能一模一样, 但同坐标页属于新书源,
+     * 必须重新提交预载, 故批次身份一变就作废 [preloadedRange]。
+     */
+    private var preloadedOwner: Pair<String, Int>? = null
     private var lastVisibleFirst = -1
     private var lastVisibleLast = -1
     private var preloadedRange = IntRange.EMPTY
-    private val preloadTargets = ArrayDeque<Job>()
+    private val preloadTargetsLock = SynchronizedObject()
+    /**
+     * 预载任务表, 按提交顺序 FIFO。
+     * - 有限 1..30 保持原队列生命周期, 超限时淘汰最早任务;
+     * - -1 由完成/取消回调及时移除, 不按数量取消。
+     * LinkedHashSet 的 remove(element) 为 O(1), firstOrNull() 取最早任务;
+     * 无上限模式不必再用线性 remove 扫描。
+     */
+    private val preloadTargets = LinkedHashSet<Job>()
 
     fun onVisibleRangeChanged(first: Int, last: Int) {
-        if (first < 0 || preloadCount <= 0) return
+        if (first < 0 || (!preloadUnlimited && preloadCount <= 0)) return
+        // 换批 (换书/换源): 同坐标页也要按新书源重新预载 —— 只按整数区间去重会漏掉它们。
+        // 判定只用批次归属/代际, 不用 contentEpoch (同代每页进度发布会反复重置)。
+        // 空批 (换源后正文未就绪, first 不合法) 在上一行已早退, 不会消耗这次重置。
+        val owner = contentBookUrl to contentGeneration
+        if (owner != preloadedOwner) {
+            preloadedOwner = owner
+            // 旧预载任务已按旧 owner/source 捕获, 无须取消; 这里只作废区间簿记
+            preloadedRange = IntRange.EMPTY
+            lastVisibleFirst = -1
+        }
         val forward = first >= lastVisibleFirst
         lastVisibleFirst = first
         lastVisibleLast = last
-        val range = if (forward) {
-            (last + 1)..(last + preloadCount)
-        } else {
-            (first - preloadCount) until first
-        }
         val snapshot = items
         val book = book ?: return
+        // 书源与 book/items 同批冻结: 换源后 bookSource 是活字段, 在 IO lambda 内晚读会把
+        // 旧批次图片交给新书源去取图/写缓存
+        val source = bookSource
         val exec = preloadExecutor ?: return
+        // -1 只在数量上不设上限, 方向/重叠簿记仍沿用现有逻辑:
+        // forward 取当前可见末页之后到 items 末页, reverse 取 items 首页到当前可见首页之前。
+        // items 是已装载窗口, 有限边界自然收敛; 不预扫整本书, 也不使用 Int.MAX。
+        val range = when {
+            preloadUnlimited && forward -> (last + 1)..snapshot.lastIndex
+            preloadUnlimited -> 0 until first
+            forward -> (last + 1)..(last + preloadCount)
+            else -> (first - preloadCount) until first
+        }
         for (pos in range) {
             if (pos in preloadedRange) continue
             val item = snapshot.getOrNull(pos) as? MangaPage ?: continue
             // 必须切 IO: [scope] 来自 rememberCoroutineScope, 上下文是 UI 调度器, 而预载执行体
             // 里是阻塞的整体读盘/socket 读取/解密 JS/写盘 (desktop/iOS/鸿蒙都直连字节链路),
             // 留在 UI 线程上跑 = 预载几张图就卡几张图的时间
-            val job = scope?.launch(IoDispatcher) { exec(item.mImageUrl, book, bookSource) }
+            val job = scope?.launch(IoDispatcher) { exec(item.mImageUrl, book, source) }
                 ?: return
-            preloadTargets.addLast(job)
-            // 队列长度对齐 maxPreload: 滑出窗口的旧预载请求取消
-            while (preloadTargets.size > preloadCount) {
-                preloadTargets.removeFirst().cancel()
+            synchronized(preloadTargetsLock) { preloadTargets.add(job) }
+            if (preloadUnlimited) {
+                // -1: 完成/取消即移出任务表, N 个任务不会永久积累已完成 Job。
+                // 该回调在 IO 线程执行, 与 UI 侧 add 共用短锁。
+                job.invokeOnCompletion {
+                    synchronized(preloadTargetsLock) { preloadTargets.remove(job) }
+                }
+            } else {
+                // 有限窗口保留原有阈值与任务表生命周期: 超限才取消最早的预载请求。
+                trimPreloadTargets(preloadCount)
             }
         }
         preloadedRange = range
+    }
+
+    /** 有限数量窗口的任务表上限 (与原 preloadCount 语义一致); -1 由完成回调自行移除。 */
+    private fun trimPreloadTargets(limit: Int) {
+        if (limit <= 0) return
+        val canceledJobs = mutableListOf<Job>()
+        synchronized(preloadTargetsLock) {
+            while (preloadTargets.size > limit) {
+                // LinkedHashSet 按插入顺序迭代: 最早任务即队首
+                val oldest = preloadTargets.firstOrNull() ?: break
+                preloadTargets.remove(oldest)
+                canceledJobs.add(oldest)
+            }
+        }
+        // 锁外取消, 避免取消回调在持锁期间重入
+        canceledJobs.forEach { it.cancel() }
     }
 
     // ---- GIF 播完翻页装填注册表(原 Activity 遍历 RV children) ----

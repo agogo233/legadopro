@@ -11,7 +11,6 @@ import legado.ui.generated.resources.Res
 import legado.ui.generated.resources.add_to_text_context_menu_s
 import legado.ui.generated.resources.add_to_text_context_menu_t
 import legado.ui.generated.resources.audio_play_wake_lock
-import legado.ui.generated.resources.bitmap_cache_size
 import legado.ui.generated.resources.book_info_delete_alert_summary
 import legado.ui.generated.resources.book_info_delete_alert_title
 import legado.ui.generated.resources.book_tree_uri_t
@@ -29,8 +28,6 @@ import legado.ui.generated.resources.ignore_audio_focus_summary
 import legado.ui.generated.resources.ignore_audio_focus_title
 import legado.ui.generated.resources.language
 import legado.ui.generated.resources.language_value
-import legado.ui.generated.resources.media_button_on_exit_summary
-import legado.ui.generated.resources.media_button_on_exit_title
 import legado.ui.generated.resources.close_to_tray_summary
 import legado.ui.generated.resources.close_to_tray_title
 import legado.ui.generated.resources.pre_download
@@ -78,7 +75,6 @@ fun OtherConfigScreen(
     userAgentSummary: String,
     bookTreeUriSummary: String,
     checkSourceSummary: String,
-    bitmapCacheSummary: String,
     preDownloadSummary: String,
     webPortSummary: String,
     threadCountSummary: String,
@@ -86,7 +82,6 @@ fun OtherConfigScreen(
     onUserAgent: () -> Unit,
     onBookTreeUri: () -> Unit,
     onCheckSource: () -> Unit,
-    onBitmapCacheSize: () -> Unit,
     onPreDownloadNum: () -> Unit,
     onWebPort: () -> Unit,
     onCleanCache: () -> Unit,
@@ -145,12 +140,9 @@ fun OtherConfigScreen(
     val titleBookTree = stringResource(Res.string.book_tree_uri_t)
     val titleCheckSource = stringResource(Res.string.check_source_config)
     val summaryCronet = stringResource(Res.string.pref_cronet_summary)
-    val titleBitmapCache = stringResource(Res.string.bitmap_cache_size)
     val titlePreDownload = stringResource(Res.string.pre_download)
     val titleReplaceEnable = stringResource(Res.string.replace_enable_default_t)
     val summaryReplaceEnable = stringResource(Res.string.replace_enable_default_s)
-    val titleMediaButtonExit = stringResource(Res.string.media_button_on_exit_title)
-    val summaryMediaButtonExit = stringResource(Res.string.media_button_on_exit_summary)
     val titleReadAloudMediaButton = stringResource(Res.string.read_aloud_by_media_button_title)
     val summaryReadAloudMediaButton = stringResource(Res.string.read_aloud_by_media_button_summary)
     val titleIgnoreAudioFocus = stringResource(Res.string.ignore_audio_focus_title)
@@ -272,11 +264,6 @@ fun OtherConfigScreen(
                 )
             }
             preference(
-                title = titleBitmapCache,
-                summary = bitmapCacheSummary,
-                onClick = onBitmapCacheSize,
-            )
-            preference(
                 title = titlePreDownload,
                 summary = preDownloadSummary,
                 onClick = onPreDownloadNum,
@@ -287,14 +274,8 @@ fun OtherConfigScreen(
                 summary = summaryReplaceEnable,
                 defaultValue = true,
             )
-            // 媒体按键两项: 只有 Android MediaButtonReceiver 读这两个 pref
+            // 媒体按键: 只有 Android MediaButtonReceiver 读这个 pref
             if (showMediaButton) {
-                switchPreference(
-                    prefKey = "mediaButtonOnExit",
-                    title = titleMediaButtonExit,
-                    summary = summaryMediaButtonExit,
-                    defaultValue = true,
-                )
                 switchPreference(
                     prefKey = PreferKey.readAloudByMediaButton,
                     title = titleReadAloudMediaButton,

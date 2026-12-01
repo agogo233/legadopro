@@ -32359,7 +32359,6 @@ HSPLlegado/ui/generated/resources/String0_commonMainKt;->all_bookmark_load_data_
 HSPLlegado/ui/generated/resources/String0_commonMainKt;->all_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
 HSPLlegado/ui/generated/resources/String0_commonMainKt;->all_read_time_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
 HSPLlegado/ui/generated/resources/String0_commonMainKt;->all_source_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
-HSPLlegado/ui/generated/resources/String0_commonMainKt;->allow_drop_down_refresh_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
 HSPLlegado/ui/generated/resources/String0_commonMainKt;->allow_update_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
 HSPLlegado/ui/generated/resources/String0_commonMainKt;->aloud_config_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
 HSPLlegado/ui/generated/resources/String0_commonMainKt;->aloud_stop_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
@@ -32368,7 +32367,6 @@ HSPLlegado/ui/generated/resources/String0_commonMainKt;->app_folder_picker_deleg
 HSPLlegado/ui/generated/resources/String0_commonMainKt;->app_name_a_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
 HSPLlegado/ui/generated/resources/String0_commonMainKt;->app_name_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
 HSPLlegado/ui/generated/resources/String0_commonMainKt;->app_share_description_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
-HSPLlegado/ui/generated/resources/String0_commonMainKt;->archive_not_found_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
 HSPLlegado/ui/generated/resources/String0_commonMainKt;->assists_key_config_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
 HSPLlegado/ui/generated/resources/String0_commonMainKt;->association_import_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
 HSPLlegado/ui/generated/resources/String0_commonMainKt;->audio_cover_load_failed_log_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
@@ -32411,8 +32409,6 @@ HSPLlegado/ui/generated/resources/String0_commonMainKt;->bg_alpha_delegate$lambd
 HSPLlegado/ui/generated/resources/String0_commonMainKt;->bg_color_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
 HSPLlegado/ui/generated/resources/String0_commonMainKt;->bg_image_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
 HSPLlegado/ui/generated/resources/String0_commonMainKt;->bg_image_import_failed_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
-HSPLlegado/ui/generated/resources/String0_commonMainKt;->bitmap_cache_size_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
-HSPLlegado/ui/generated/resources/String0_commonMainKt;->bitmap_cache_size_summary_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
 HSPLlegado/ui/generated/resources/String0_commonMainKt;->body_title_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
 HSPLlegado/ui/generated/resources/String0_commonMainKt;->book_change_source_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
 HSPLlegado/ui/generated/resources/String0_commonMainKt;->book_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
@@ -38359,7 +38355,6 @@ HSPLlegado/ui/generated/resources/String7_commonMainKt;->mpv_auto_download_deleg
 HSPLlegado/ui/generated/resources/String7_commonMainKt;->mpv_detached_playing_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
 HSPLlegado/ui/generated/resources/String7_commonMainKt;->mpv_download_failed_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
 HSPLlegado/ui/generated/resources/String7_commonMainKt;->mpv_downloading_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
-HSPLlegado/ui/generated/resources/String7_commonMainKt;->mpv_downloading_percent_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
 HSPLlegado/ui/generated/resources/String7_commonMainKt;->mpv_install_guide_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
 HSPLlegado/ui/generated/resources/String7_commonMainKt;->mpv_not_found_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;
 HSPLlegado/ui/generated/resources/String7_commonMainKt;->mpv_open_in_browser_delegate$lambda$0()Lorg/jetbrains/compose/resources/StringResource;

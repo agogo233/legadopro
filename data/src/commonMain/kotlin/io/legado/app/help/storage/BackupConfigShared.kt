@@ -86,10 +86,14 @@ object BackupConfigShared {
         PreferKey.defaultBookTreeUri,
         PreferKey.webDavDeviceName,
         PreferKey.launcherIcon,
-        PreferKey.bitmapCacheSize,
         PreferKey.webServiceWakeLock,
         PreferKey.readAloudWakeLock,
         PreferKey.audioPlayWakeLock,
+        // 浮窗位置只在本机坐标系里成立, 不随配置迁移
+        PreferKey.audioLyricOverlayX,
+        PreferKey.audioLyricOverlayY,
+        // 莫奈派生色层由本机壁纸随时重建, 不随备份迁移
+        PreferKey.monetColorPalette,
         "useZhLayout"
     )
 
@@ -126,7 +130,9 @@ object BackupConfigShared {
         PreferKey.cNBackground,
         PreferKey.cNBBackground,
         PreferKey.bgImageN,
-        PreferKey.bgImageNBlurring
+        PreferKey.bgImageNBlurring,
+        // 莫奈取色开关属主题行为, 勾选忽略主题配置时一并跳过
+        PreferKey.monetWallpaperFollow
     )
 
     private val coverPrefKeys = arrayOf(

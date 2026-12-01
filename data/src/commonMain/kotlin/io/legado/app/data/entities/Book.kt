@@ -14,6 +14,7 @@ import io.legado.app.data.AppDbProviders
 import io.legado.app.help.book.BookHelpChapterLocator
 import io.legado.app.help.book.ContentProcessorProviders
 import io.legado.app.help.book.addType
+import io.legado.app.help.book.copyProgressFrom
 import io.legado.app.help.book.getFolderNameNoCache
 import io.legado.app.help.book.isEpub
 import io.legado.app.help.book.isImage
@@ -244,8 +245,12 @@ data class Book(
     fun saveWithoutShelfChange() {
         if (isNotShelf) return
         runBlocking {
-            if (AppDbProviders.get().bookDao.has(bookUrl)) {
-                AppDbProviders.get().bookDao.update(this@Book)
+            val appDb = AppDbProviders.get()
+            appDb.runInTransactionSuspending {
+                appDb.bookDao.getBook(bookUrl)?.let { latest ->
+                    copyProgressFrom(latest)
+                    appDb.bookDao.update(this@Book)
+                }
             }
         }
     }
@@ -336,7 +341,8 @@ data class Book(
         @Serializable(with = LocalDateAsGsonSerializer::class)
         var startDate: LocalDate? = null,
         var startChapter: Int? = null,     // 用户设置的起始章节
-        var dailyChapters: Int = 3    // 用户设置的每日更新章节数
+        var dailyChapters: Int = 3,   // 用户设置的每日更新章节数
+        var mangaHorizontal: Boolean = true // 漫画左右翻页, 默认开启
     )
 
     /**
