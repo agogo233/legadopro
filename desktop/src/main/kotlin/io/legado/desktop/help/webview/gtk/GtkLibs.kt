@@ -7,6 +7,7 @@ import com.sun.jna.NativeLong
 import com.sun.jna.Pointer
 import com.sun.jna.ptr.ByReference
 import io.legado.app.constant.AppLog
+import io.legado.app.utils.ignoreError
 import java.io.File
 
 /**
@@ -106,8 +107,8 @@ internal object GtkLibs {
 
     /** 动态探测 webkit_javascript_result_unref (2.40 前存在, 之后移除)。 */
     fun javascriptResultUnref(result: Pointer) {
-        runCatching { webkit.webkit_javascript_result_unref(result) }
-            .onFailure { /* 2.40+ 无此符号, opaque 类型由 WebKit 管理 */ }
+        // 2.40+ 无此符号, opaque 类型由 WebKit 管理
+        ignoreError { webkit.webkit_javascript_result_unref(result) }
     }
 
     // ==================== GLib (libglib-2.0.so.0) ====================
@@ -491,7 +492,7 @@ internal object GtkLibs {
         fun invoke(obj: Pointer, pspec: Pointer, userData: Pointer?)
     }
 
-    /** WebKitWebView::close → gboolean */
+    /** WebKitWebView::close → void (回调返回值被忽略) */
     interface WebViewCloseCallback : Callback {
         fun invoke(view: Pointer, userData: Pointer?): Int
     }

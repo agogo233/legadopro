@@ -7,6 +7,7 @@ import android.app.RemoteAction
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Rect
@@ -15,6 +16,7 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.util.Rational
+import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.TextureView
 import androidx.annotation.DrawableRes
@@ -58,6 +60,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import io.legado.app.R
 import io.legado.app.constant.AppLog
+import io.legado.app.help.config.AppConfig
 import io.legado.app.help.exoplayer.ExoPlayerHelper
 import io.legado.app.help.toast.Toasters
 import io.legado.app.model.analyzeRule.AnalyzeUrlCore
@@ -87,7 +90,10 @@ class AndroidVideoPlayPlatformProvider(
          * 系统资源按名取不到时按 `PictureInPictureParams.Builder.setAspectRatio` KDoc 写明的
          * 公开契约 2.39:1 ~ 1:2.39 收敛。
          */
-        private val pipAspectRatioBounds: Pair<Float, Float> by lazy {
+        private val pipAspectRatioBounds: Pair<Float, Float> by lazy(::readPipAspectRatioBounds)
+
+        @SuppressLint("DiscouragedApi")
+        private fun readPipAspectRatioBounds(): Pair<Float, Float> {
             val res = Resources.getSystem()
             val minId = res.getIdentifier(
                 "config_pictureInPictureMinAspectRatio", "dimen", "android"
@@ -95,11 +101,22 @@ class AndroidVideoPlayPlatformProvider(
             val maxId = res.getIdentifier(
                 "config_pictureInPictureMaxAspectRatio", "dimen", "android"
             )
-            if (minId != 0 && maxId != 0) {
-                res.getFloat(minId) to res.getFloat(maxId)
+            return if (minId != 0 && maxId != 0) {
+                readFloatResource(res, minId) to readFloatResource(res, maxId)
             } else {
                 0.41841004184f to 2.39f
             }
+        }
+
+        private fun readFloatResource(resources: Resources, id: Int): Float {
+            val value = TypedValue()
+            resources.getValue(id, value, true)
+            if (value.type != TypedValue.TYPE_FLOAT) {
+                throw Resources.NotFoundException(
+                    "Resource ID #0x${Integer.toHexString(id)} type #0x${Integer.toHexString(value.type)} is not valid"
+                )
+            }
+            return value.getFloat()
         }
 
         /** 小窗内遥控 RemoteAction (上一章/播放暂停/下一章) → 广播 → [MainActivity.pipControlReceiver] 的协议常量 */
@@ -132,19 +149,41 @@ class AndroidVideoPlayPlatformProvider(
      *  登记跟随页面可见期 ([onControllerVisible]/[onControllerInvisible]), 释放时兼底注销。 */
     private var activeController: AndroidVideoPlayerController? = null
 
+    private val autoPipSupported: Boolean by lazy {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    }
+
     /** 栈顶视频控制目标，与 Activity 的小窗状态及前后台暂停目标独立。 */
     private var pipController: AndroidVideoPlayerController? = null
 
     override fun onControllerVisible(controller: VideoPlayerController?) {
-        if (controller is AndroidVideoPlayerController) activeController = controller
+        if (controller is AndroidVideoPlayerController) {
+            activeController = controller
+            refreshPipParams(controller)
+        }
     }
 
     override fun onControllerInvisible(controller: VideoPlayerController?) {
-        if (activeController === controller) activeController = null
+        if (activeController === controller) {
+            val inactiveController = activeController ?: return
+            activeController = null
+            // 应用内切页时撤销自动进入资格; Activity 正在离开时保留已提交给系统的参数,
+            // 让 Android 12+ 手势转场完成后再由 PiP 模式回调刷新。
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                !isInPip && autoPipSupported && lastAutoEnterEnabled &&
+                activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            ) {
+                activity.setPictureInPictureParams(
+                    buildPipParams(inactiveController, autoEnterEnabled = false)
+                )
+                lastAutoEnterEnabled = false
+            }
+        }
     }
 
     private fun onControllerReleased(controller: AndroidVideoPlayerController) {
-        if (activeController === controller) activeController = null
+        if (activeController === controller) onControllerInvisible(controller)
         if (pipController === controller) pipController = null
     }
 
@@ -154,8 +193,13 @@ class AndroidVideoPlayPlatformProvider(
     /** [MainActivity.onPictureInPictureModeChanged] 转发入口, 同时是进入请求的结果送达点。 */
     internal fun onPipModeChanged(isInPip: Boolean) {
         this.isInPip = isInPip
-        // 小窗退出即解绑: PiP 可控视频只按实际请求方账目存活到窗口退出
-        if (!isInPip) pipController = null
+        if (isInPip) {
+            if (pipController == null) pipController = activeController
+        } else {
+            // 小窗退出即解绑: PiP 可控视频只按实际请求方账目存活到窗口退出
+            pipController = null
+        }
+        (if (isInPip) pipController else activeController)?.let(::refreshPipParams)
         val settled = pipRequestSettled ?: return
         pipRequestSettled = null
         settled()
@@ -221,20 +265,24 @@ class AndroidVideoPlayPlatformProvider(
         return accepted
     }
 
-    /** 播放态/视频比例变化时刷新小窗参数 (RemoteAction 图标随播放态切换); 非小窗态或非画中画可控视频是 no-op。 */
+    /** 播放态/视频比例变化时刷新小窗参数; 非小窗态仅为当前页的自动 PiP 准备参数。 */
     internal fun refreshPipParams(controller: AndroidVideoPlayerController) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !isInPip) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val isPipController = isInPip && controller === pipController
+        val shouldPrepareAutoPip = autoPipSupported && controller === activeController &&
+            (AppConfig.autoPip || lastAutoEnterEnabled)
+        if (!isPipController && !shouldPrepareAutoPip) return
         // 实际当前视频归属校验在去重缓存之前: 隐藏页回调不得覆盖当前小窗参数
-        if (controller !== pipController) return
+        if (isInPip && !isPipController) return
         val view = controller.playerView
         val playing = controller.playback.value.isPlaying
         val size = controller.videoSize
+        val autoEnterEnabled = shouldAutoEnterPip(controller)
         // 去重: publishPlayback 在 seek/缓冲等高频路径也会调, 同参重复 set 系统参数纯浪费 IPC;
-        // 去重身份含 controller 与 view —— 换页或同控制器重挂新 view 后即使播放态/尺寸/标题相同,
-        // 也必须重设真实源矩形
+        // 去重身份含 controller、view 与 auto-enter 态 —— 切页、重挂视图或播放/偏好变化都刷新
         if (controller === lastPipController && view === lastPipView &&
-            playing == lastPipPlaying && size.width == lastPipWidth && size.height == lastPipHeight
-            && controller.pipTitle == lastPipTitle
+            playing == lastPipPlaying && size.width == lastPipWidth && size.height == lastPipHeight &&
+            controller.pipTitle == lastPipTitle && autoEnterEnabled == lastAutoEnterEnabled
         ) return
         lastPipController = controller
         lastPipView = view
@@ -242,7 +290,8 @@ class AndroidVideoPlayPlatformProvider(
         lastPipWidth = size.width
         lastPipHeight = size.height
         lastPipTitle = controller.pipTitle
-        activity.setPictureInPictureParams(buildPipParams(controller))
+        activity.setPictureInPictureParams(buildPipParams(controller, autoEnterEnabled))
+        lastAutoEnterEnabled = autoEnterEnabled
     }
 
     private var lastPipController: AndroidVideoPlayerController? = null
@@ -251,6 +300,7 @@ class AndroidVideoPlayPlatformProvider(
     private var lastPipWidth = 0
     private var lastPipHeight = 0
     private var lastPipTitle: String? = null
+    private var lastAutoEnterEnabled = false
 
     /** 小窗 RemoteAction 命令 ([MainActivity.pipControlReceiver] 转发); 命令定位到画中画可控视频。 */
     internal fun onPipControl(controlType: Int) {
@@ -270,12 +320,18 @@ class AndroidVideoPlayPlatformProvider(
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
-    private fun buildPipParams(controller: AndroidVideoPlayerController?): PictureInPictureParams {
+    private fun buildPipParams(
+        controller: AndroidVideoPlayerController?,
+        autoEnterEnabled: Boolean = shouldAutoEnterPip(controller),
+    ): PictureInPictureParams {
         val playing = controller?.playback?.value?.isPlaying == true
         return PictureInPictureParams.Builder()
             .setAspectRatio(pipAspectRatio(controller))
             .setActions(buildRemoteActions(playing))
             .apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && autoPipSupported) {
+                    setAutoEnterEnabled(autoEnterEnabled)
+                }
                 // 源矩形 = 视频区在窗口中的实际位置与尺寸: 官方指南明确设置它才能让进入画中画
                 // 的转场按这块区域无缝缩放, Android 12+ 对退出画中画同样生效 —— 不设就只能按
                 // 整窗插值, 小窗展开回页时画面跳变
@@ -290,17 +346,24 @@ class AndroidVideoPlayPlatformProvider(
             .build()
     }
 
-    /**
-     * 视图重排后把最新参数 (含可见区域) 同步给系统; 非小窗态是 no-op。
-     * 仅画中画可控视频所属视图的重排才刷新。
-     */
     @RequiresApi(Build.VERSION_CODES.O)
     private fun refreshPipSourceRect(view: PlayerView) {
         val controller = pipController ?: return
         if (controller.playerView !== view) return
+        val shouldPrepareAutoPip = autoPipSupported && controller === activeController &&
+            (AppConfig.autoPip || lastAutoEnterEnabled)
+        if (!isInPip && !shouldPrepareAutoPip) return
         if (pipSourceRect(view) == null) return
-        activity.setPictureInPictureParams(buildPipParams(controller))
+        val autoEnterEnabled = shouldAutoEnterPip(controller)
+        activity.setPictureInPictureParams(buildPipParams(controller, autoEnterEnabled))
+        lastAutoEnterEnabled = autoEnterEnabled
     }
+
+    private fun shouldAutoEnterPip(controller: AndroidVideoPlayerController?): Boolean =
+        autoPipSupported && !isInPip && AppConfig.autoPip &&
+            controller != null && controller === activeController &&
+            controller.playback.value.isPlaying &&
+            controller.playerView?.let { it.width > 0 && it.height > 0 } == true
 
     /** 视频区的窗口坐标矩形; 视图未布局或未在组合时为 null (不设源矩形)。 */
     @RequiresApi(Build.VERSION_CODES.O)
@@ -367,6 +430,7 @@ class AndroidVideoPlayPlatformProvider(
 
     // media3 UnstableApi: PlayerView 控制接口 (setShowBuffering/resizeMode 等)。
     @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
+    @SuppressLint("InflateParams")
     @Composable
     override fun RenderSurface(
         controller: VideoPlayerController,
@@ -404,6 +468,7 @@ class AndroidVideoPlayPlatformProvider(
         val videoAspectRatioState = screenModel.videoAspectRatio.collectAsState()
         AndroidView(
             factory = { context ->
+                // AndroidView owns the parent and does not expose it to this factory.
                 val view = LayoutInflater.from(context)
                     .inflate(R.layout.view_video_player, null, false) as PlayerView
                 view.apply {
@@ -574,25 +639,24 @@ internal class AndroidVideoPlayerController(
     private val _playback = MutableStateFlow(PlaybackSnapshot())
     override val playback: StateFlow<PlaybackSnapshot> = _playback.asStateFlow()
 
-    /** 已加载的 url: 页面转场会重建 RenderSurface 组合, LaunchedEffect(videoUrl.collect)
-     *  随之重启并被 StateFlow 补发同值, 守卫避免重复 setMediaItem+prepare 从头重播
-     *  (对齐桌面 startedUrl / iOS / ohos loadedUrl 模式)。[stop] 必须同步清掉它,
-     *  内存 m3u8 清单分支这里存的是清单文本 (同址去重仍用得上), 它**不是可播 URI**,
-     *  不能拿去重装媒体 —— 见 [playableUrl]。 */
-    private var loadedUrl: String? = null
-
     /**
-     * 本次装载对应的章号; 错误回调用它与当前章号比对, 不一致 = 旧章晚到错误, 直接丢弃
-     * (否则会把"刷新"落到刚切到的新章上, 新章白多跑一轮装载)。
+     * 当前已装媒体的共享输入身份 (input 引用 + mediaToken)。
+     *
+     * 渲染槽重建后 videoUrl 收集会补发同一个 AnalyzeUrlCore, [updateSource] 用它匹配
+     * 真实输入而不按 URL 去重: 同一次输入/单纯改标题 (保留 input 与 mediaToken) 不重启,
+     * 同 URL 的新输入/新请求头必须重新装载。[stop] 等卸载必须同步清掉它。
      */
-    private var loadedChapterIndex: Int = -1
+    private var loadedPlaybackIdentity: VideoPlaybackIdentity? = null
+
+    /** 最后 READY 确认的 MediaItem。 */
+    private var confirmedItem: MediaItem? = null
 
     /**
      * 可播 URI (直链 / 本地地址); 内存 m3u8 清单分支为 null。
      *
-     * 格式重试要拿地址重建 MediaItem, 而内存分支的 [loadedUrl] 存的是清单文本, 拿去重建
-     * 必失败并坠入格式重环 —— 所以格式重试只对 [playableUrl] 非空时生效 (与 [updateSource]
-     * 的 `hasPlayableScheme()` 分流同口径)。
+     * 格式重试要拿地址重建 MediaItem, 而内存分支没有可播 URI, 拿清单文本重建必失败并坠入
+     * 格式重环 —— 所以格式重试只对 [playableUrl] 非空时生效 (与 [updateSource] 的
+     * `hasPlayableScheme()` 分流同口径)。
      */
     private var playableUrl: String? = null
 
@@ -621,6 +685,12 @@ internal class AndroidVideoPlayerController(
     }
 
     private val listener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (player.playbackState == Player.STATE_READY) {
+                confirmedItem = player.currentMediaItem
+            }
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             publishPlayback()
         }
@@ -661,17 +731,21 @@ internal class AndroidVideoPlayerController(
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            // 旧章晚到错误 (装载已被切章/取消作废) 直接丢弃: 否则 retryOnPlayError 会按
-            // 新章 index 重拉, 把刚启动的新章装载取消并重跑一轮 (格式重试也可能拿新媒体验
-            // 验旧错误码)。
-            if (loadedChapterIndex != screenModel.shared.curChapterIndex.value) {
+            // 错误只归真实已装媒体: 已装身份的非空 mediaToken、共享当前标记与播放器当前
+            // MediaItem tag 三者一致 (标题更新保留该标记; 目录反转只改章序不影响归属)。
+            // 任一不一致说明错误不属于当前已装媒体, 直接丢弃。
+            val loadedMediaToken = loadedPlaybackIdentity?.mediaToken ?: return
+            if (screenModel.shared.playbackIdentity?.mediaToken !== loadedMediaToken ||
+                player.currentMediaItem?.localConfiguration?.tag !== loadedMediaToken
+            ) {
                 return
             }
+            confirmedItem = null
             // 对齐 FongMi ExoPlayerEngine.handleError → retryFormat: jar 代理地址无扩展名,
             // progressive 首装失败后按错误码换 mimeType 重装续播; 同一格式只重一次
             // (原版同错误码会反复 setFormat 成环, 属明显缺陷不复刻, 重试仍败则走下方上报)。
-            // 换格式只对"可播 URI"成立: 内存 m3u8 分支的 [loadedUrl] 是清单文本, 拿它
-            // setMediaItem 必失败并坠入换格式环 (见 [playableUrl])。
+            // 换格式只对"可播 URI"成立: 内存 m3u8 分支的 [playableUrl] 为 null, 拿清单
+            // 文本 setMediaItem 必失败并坠入换格式环。
             val retryUrl = playableUrl
             val retryFormat = ExoPlayerHelper.retryMimeType(error.errorCode)
             if (retryUrl != null && retryFormat != null && triedFormats.add(retryFormat)) {
@@ -679,17 +753,17 @@ internal class AndroidVideoPlayerController(
                 // (对照 [updateSource] 的 keepPaused 口径; 出错进 IDLE 也不清意图位)
                 val keepPaused = !player.playWhenReady
                 val retryPositionMs = player.currentPosition.coerceAtLeast(0L)
-                setPlayableMedia(retryUrl, lastHeaders, retryFormat)
+                setPlayableMedia(retryUrl, lastHeaders, retryFormat, loadedMediaToken)
                 player.prepare()
                 if (retryPositionMs > 0L) player.seekTo(retryPositionMs)
                 if (!keepPaused) player.play()
                 publishPlayback()
                 return
             }
-            // 对齐 iOS handlePlayError: 先清 loadedUrl 守卫, 自动重试 (refreshChapter 重新
-            // emit 同 URL) 才能放行重载
-            loadedUrl = null
+            // 对齐 iOS handlePlayError: 先清已装身份守卫, 自动重试 (refreshChapter 重新
+            // emit 新输入) 才能放行重载
             playableUrl = null
+            loadedPlaybackIdentity = null
             val retried = screenModel.shared.retryOnPlayError(
                 seekPositionMs = player.currentPosition.coerceAtLeast(0L),
             )
@@ -720,6 +794,7 @@ internal class AndroidVideoPlayerController(
         if (!bound) {
             bound = true
             player.addListener(listener)
+            if (player.playbackState == Player.STATE_READY) confirmedItem = player.currentMediaItem
             // 绑定时回放一次初始态 (下沉前原版 setCurrentPlayer 加完监听就直接写了四值,
             // 下沉时只留下了「变化沿」): 监听器只报变更, 转场窗口里播放器若已在播/已 ENDED,
             // 新快照流会停在初值 —— UI 表现为缓冲圈永转 / 丢 ENDED 不自动下一章
@@ -735,20 +810,29 @@ internal class AndroidVideoPlayerController(
     }
 
     fun updateSource(analyzeUrl: AnalyzeUrlCore) {
-        // 同 URL 已在播则跳过: 转场结束 RenderSurface 重新组合后 collect 补发同值,
-        // 不重复 setMediaItem (会清播放列表并把位置重置为 0)
-        if (analyzeUrl.url == loadedUrl) return
+        // 同一次输入已在播则跳过: 转场结束 RenderSurface 重建后 collect 补发同一
+        // AnalyzeUrlCore; 单纯改标题只更新 shared.playbackIdentity 的标题并保留 input/
+        // mediaToken, 不重复 setMediaItem (会清播放列表并把位置重置为 0)。
+        // 同 URL 的新输入/新请求头是新的 AnalyzeUrlCore, 必须重新装载。
+        val identity = screenModel.shared.playbackIdentity?.takeIf {
+            it.input === analyzeUrl && it.url == analyzeUrl.url && it.headers == analyzeUrl.headerMap
+        }
+        if (loadedPlaybackIdentity?.input === analyzeUrl &&
+            loadedPlaybackIdentity?.mediaToken === identity?.mediaToken
+        ) return
+        // 上一次已有装载媒体要在覆盖 loadedPlaybackIdentity 前判定, 决定切档是否延续暂停意图
+        val hadLoadedMedia = loadedPlaybackIdentity != null
+        confirmedItem = null
+        loadedPlaybackIdentity = identity
         // 起播语义由共享层随地址声明 ([autoPlay]): 装载新章节恒起播 (对齐原版 refreshPlayer
         // 的 prepare + play, 上一章的暂停不得被新章继承); 手选清晰度保持用户当前暂停意图
         // (对照原版 switchResolution 的 `if (oldPlayer.isPlaying) newPlayer.play()`, 读意图位
         // playWhenReady 而非 isPlaying, 避免把缓冲中误判成无播放意图)
-        val keepPaused = !screenModel.shared.autoPlay.value && loadedUrl != null
+        val keepPaused = !screenModel.shared.autoPlay.value && hadLoadedMedia
                 && player.playbackState != Player.STATE_IDLE
                 && !player.playWhenReady
-        loadedUrl = analyzeUrl.url
         lastHeaders = analyzeUrl.headerMap
         triedFormats.clear()
-        loadedChapterIndex = screenModel.shared.curChapterIndex.value
         // 直链判定用 shared 的同一份判据 (http/https/file/content): 上一版只判 http 开头,
         // 外部投来的本地视频 (file:// 与 content://) 会掉进下面的内存 m3u8 清单分支 ——
         // 拿一条文件 URI 去建 HlsMediaSource, 观感就是进页黑屏报错。
@@ -763,11 +847,13 @@ internal class AndroidVideoPlayerController(
                 analyzeUrl.url,
                 analyzeUrl.headerMap,
                 currentResolutionMime() ?: screenModel.shared.directTarget?.mime,
+                identity?.mediaToken,
             )
         } else {
             // 内存 m3u8 清单文本不是可播 URI: 标记为 null, 格式重试不得拿清单文本重建媒体
             playableUrl = null
-            val fakeUrl = analyzeUrl.headerMap["Referer"]
+            val headers = analyzeUrl.headerMap
+            val fakeUrl = headers["Referer"]
             val dataSourceFactory = DataSource.Factory {
                 object : DataSource {
                     private val http = ExoPlayerHelper.okhttpDataFactory.createDataSource()
@@ -793,9 +879,11 @@ internal class AndroidVideoPlayerController(
                 }
             }
             player.setMediaSource(
-                HlsMediaSource.Factory(dataSourceFactory).createMediaSource(
+                HlsMediaSource.Factory(
+                    ExoPlayerHelper.headerAwareDataSourceFactory(dataSourceFactory, headers)
+                ).createMediaSource(
                     MediaItem.Builder().setUri(fakeUrl).setMimeType(MimeTypes.APPLICATION_M3U8)
-                        .build()
+                        .setTag(identity?.mediaToken).build()
                 )
             )
         }
@@ -814,12 +902,19 @@ internal class AndroidVideoPlayerController(
      * 不靠 progressive 嗅探失败再重试); 其余外部 content:// 视频走持有句柄的数据源;
      * 再其余走默认路径 (默认媒体源工厂按 MediaItem 的 MIME 与地址形态选源)。
      */
-    private fun setPlayableMedia(url: String, headers: Map<String, String>, mime: String?) {
+    private fun setPlayableMedia(
+        url: String,
+        headers: Map<String, String>,
+        mime: String?,
+        mediaToken: Any?,
+    ) {
         val item = ExoPlayerHelper.createMediaItem(url, headers, mime)
+            .buildUpon().setTag(mediaToken).build()
         if (ExternalVideoHandle.holds(url)) {
             player.setMediaSource(
                 if (item.localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8) {
-                    HlsMediaSource.Factory(heldHlsDataSourceFactory(url)).createMediaSource(item)
+                    HlsMediaSource.Factory(heldHlsDataSourceFactory(url, headers))
+                        .createMediaSource(item)
                 } else {
                     ProgressiveMediaSource.Factory(
                         DataSource.Factory { ExternalVideoDataSource(url) }
@@ -835,12 +930,15 @@ internal class AndroidVideoPlayerController(
      * 持有句柄的 HLS 清单数据源路由: 清单本体读持有的 dup FD ([ExternalVideoDataSource]
      * 恒读构造地址那一份文件, 正好只配清单本体); 其余请求 (清单内相对分段按清单 URI 解析成
      * content:// 子路径, 绝对 http(s) 分段) 走 media3 默认数据源 (content → ContentResolver,
-     * http(s) → OkHttp 上游)。分段不能也走 ExternalVideoDataSource, 否则所有请求都读同一份
+     * http(s) → 带请求头的 OkHttp 上游)。分段不能也走 ExternalVideoDataSource, 否则所有请求都读同一份
      * 清单 FD。
      */
-    private fun heldHlsDataSourceFactory(manifestUrl: String): DataSource.Factory {
+    private fun heldHlsDataSourceFactory(
+        manifestUrl: String,
+        headers: Map<String, String>,
+    ): DataSource.Factory {
         val defaultFactory = DefaultDataSource.Factory(activity, ExoPlayerHelper.okhttpDataFactory)
-        return DataSource.Factory {
+        val factory = DataSource.Factory {
             object : DataSource {
                 private var delegate: DataSource? = null
                 private val listeners = mutableListOf<TransferListener>()
@@ -882,6 +980,7 @@ internal class AndroidVideoPlayerController(
                 }
             }
         }
+        return ExoPlayerHelper.headerAwareDataSourceFactory(factory, headers)
     }
 
     /**
@@ -897,7 +996,7 @@ internal class AndroidVideoPlayerController(
     /**
      * 停止并卸载当前媒体 (共享层 videoUrl 置 null = 章节重新加载中/刷新, 见
      * [VideoPlayerController.stop]): 不显式停的话切章时上一章画面与声音会一直响到新章解析完。
-     * 必须同步清 [loadedUrl] 守卫, 否则同链接重试会被当成「已在播」跳过。
+     * 必须同步清 [loadedPlaybackIdentity] 守卫, 否则同输入重试会被当成「已在播」跳过。
      *
      * 先 [Player.stop] 再 clearMediaItems, 顺序不能反: 清空播放列表在 media3 眼里等同"没有媒体
      * 可播", 会被报成 STATE_ENDED, 监听器据此当成"播完"再推进一章 (点选集播下一集、点下一章
@@ -909,10 +1008,10 @@ internal class AndroidVideoPlayerController(
      * playback position), 切章后立刻退出会把上一章的位置写成新章进度。
      */
     override fun stop() {
-        loadedUrl = null
+        confirmedItem = null
+        loadedPlaybackIdentity = null
         playableUrl = null
         triedFormats.clear()
-        loadedChapterIndex = -1
         player.stop()
         player.clearMediaItems()
         publishPlayback()
@@ -923,16 +1022,36 @@ internal class AndroidVideoPlayerController(
      * [VideoPlayerController.reload])。
      *
      * 不靠重发 StateFlow: 渲染层订阅的就是这条地址, 同值不发射、collect 也不会重跑。
-     * 这里复用 [stop] (清 [loadedUrl] 守卫 + 卸媒体), 再用**同一个** AnalyzeUrlCore 重走
+     * 这里复用 [stop] (清 [loadedPlaybackIdentity] 守卫 + 卸媒体), 再用**同一个** AnalyzeUrlCore 重走
      * [updateSource]: 直链与内存 m3u8 两条分支按原地址形态自然分流, 起播位置仍读
      * startPositionMs (ScreenModel 在 reload 前已写好续播点)。
-     * 守卫不清的话 [updateSource] 第一行的同址判定会把重试直接吃成空操作。
+     * 守卫不清的话 [updateSource] 第一行的同输入判定会把重试直接吃成空操作。
      */
     override fun reload() {
         val source = screenModel.shared.videoUrl.value
         stop()
         if (source == null) return
         updateSource(source)
+    }
+
+    override fun playbackPositionFor(identity: VideoPlaybackIdentity): Pair<Long, Long>? {
+        val item = confirmedItem ?: return null
+        val loaded = loadedPlaybackIdentity ?: return null
+        fun sameInput(): Boolean = loadedPlaybackIdentity === loaded &&
+            loaded.mediaToken === identity.mediaToken && loaded.input === identity.input &&
+            loaded.url == identity.url && loaded.headers == identity.headers &&
+            loaded.key == identity.key &&
+            item.localConfiguration?.tag === identity.mediaToken
+        if (!sameInput() || player.currentMediaItem !== item ||
+            player.playbackState == Player.STATE_IDLE || player.playerError != null
+        ) return null
+        val position = player.currentPosition
+        val duration = player.duration
+        if (position < 0L || duration < 0L || confirmedItem !== item || !sameInput() ||
+            player.currentMediaItem !== item || player.playbackState == Player.STATE_IDLE ||
+            player.playerError != null
+        ) return null
+        return position to duration
     }
 
     override val positionMs: Long get() = player.currentPosition.coerceAtLeast(0L)
@@ -970,6 +1089,8 @@ internal class AndroidVideoPlayerController(
     override fun seekBack() = player.seekBack()
     override fun seekForward() = player.seekForward()
     override fun release() {
+        confirmedItem = null
+        loadedPlaybackIdentity = null
         unbind()
         player.release()
         onReleased(this)

@@ -44,10 +44,12 @@ import io.legado.app.model.AudioPlayShared
 import io.legado.app.model.audio.AudioLyricOverlay
 import io.legado.app.model.audio.LyricOverlayStyle
 import io.legado.app.model.audio.LyricOverlayDisplayMode
+import io.legado.app.model.audio.nextLineText
 import io.legado.app.model.audio.resolve
 import io.legado.app.ui.compose.component.AppDialogSurface
 import io.legado.app.ui.compose.component.AppDropdownField
 import io.legado.app.ui.compose.component.AppSlider
+import io.legado.app.ui.compose.component.AppSwitchRow
 import io.legado.app.ui.compose.component.DialogTitleBar
 import io.legado.app.ui.compose.platform.rememberPainter
 import io.legado.app.ui.compose.platform.rememberString
@@ -63,9 +65,11 @@ import kotlinx.coroutines.flow.collect
  * 计时只有 [rememberLrcIndex] 一份: 暂停停当前行, 恢复按引擎位置重锚, 隐藏由宿主
  * 卸载组合实现"停推进"。文本排版交给 Compose 的现成行布局 (长句在可用宽度内折行)。
  *
- * 三种显示模式只解析当前歌词条目的 `LrcLine.text`: 原文和翻译直接用完整文本 (与歌词控件同一份),
- * 只显示原文取 `\n` 前第一段, 优先显示翻译取 `\n` 后全部内容并在缺译文时回原文. 空串照常占一行,
- * 内容缺失时不拿相邻句顶替. 时间轴存在时不显示"暂无同步歌词".
+ * 三种显示模式只解析歌词条目的 `LrcLine.text`: 原文和翻译直接用完整文本 (与歌词控件同一份),
+ * 只显示原文取 `\n` 前第一段, 优先显示翻译取 `\n` 后全部内容并在缺译文时回原文. 空串照常占一行.
+ * 开启下一句时次行显示下一句按同一模式解析的文本; 当前行未开始或末句时不显示次行,
+ * 有时间的空白歌词仍占次行.
+ * 时间轴存在时不显示"暂无同步歌词".
  *
  * @param onClose 关闭浮窗 (只关浮窗, 不动播放会话)
  * @param onOpenStyle 打开歌词外观设置 (由宿主决定设置卡片的窗口承载)
@@ -110,7 +114,7 @@ fun AudioLyricOverlayContent(
     val title = chapterTitle?.takeIf { it.isNotBlank() } ?: AudioPlayShared.book?.name.orEmpty()
     val noSyncText = rememberString("audio_lyric_overlay_no_sync")
     val lines = if (hasTimeline) {
-        listOf(text)
+        listOfNotNull(text, lrc.nextLineText(style, index))
     } else {
         if (title.isBlank()) listOf(noSyncText) else listOf(title, noSyncText)
     }
@@ -217,7 +221,7 @@ fun AudioLyricOverlayStyleCard(onClose: () -> Unit) {
     }
 }
 
-/** 歌词外观控件: 显示内容/宽度/字号/背景不透明度/文字颜色, 改动即时作用于浮窗。 */
+/** 歌词外观控件: 显示内容/下一句/宽度/字号/背景不透明度/文字颜色, 改动即时作用于浮窗。 */
 @Composable
 internal fun AudioLyricOverlayStylePanel(
     showWidth: Boolean = true,
@@ -255,9 +259,16 @@ internal fun AudioLyricOverlayStylePanel(
             label = rememberString("audio_lyric_overlay_text_mode"),
             labelFontSize = 15.sp,
         )
+        if (showVisualStyle) {
+            AppSwitchRow(
+                label = rememberString("audio_lyric_overlay_show_next_line"),
+                checked = style.showNextLine,
+                onCheckedChange = { apply(style.copy(showNextLine = it)) },
+            )
+        }
         if (showWidth) {
             LyricOverlaySlider(
-                label = rememberString("audio_lyric_overlay_width", style.widthDp),
+                label = { rememberString("audio_lyric_overlay_width", it) },
                 value = style.widthDp,
                 min = LyricOverlayStyle.MIN_WIDTH_DP,
                 max = LyricOverlayStyle.MAX_WIDTH_DP,
@@ -266,17 +277,14 @@ internal fun AudioLyricOverlayStylePanel(
         }
         if (showVisualStyle) {
             LyricOverlaySlider(
-                label = rememberString("audio_lyric_overlay_font_size", style.fontSizeSp),
+                label = { rememberString("audio_lyric_overlay_font_size", it) },
                 value = style.fontSizeSp,
                 min = LyricOverlayStyle.MIN_FONT_SIZE_SP,
                 max = LyricOverlayStyle.MAX_FONT_SIZE_SP,
                 onValueChangeFinished = { apply(style.copy(fontSizeSp = it)) },
             )
             LyricOverlaySlider(
-                label = rememberString(
-                    "audio_lyric_overlay_background_alpha",
-                    style.backgroundAlphaPercent,
-                ),
+                label = { rememberString("audio_lyric_overlay_background_alpha", it) },
                 value = style.backgroundAlphaPercent,
                 min = LyricOverlayStyle.MIN_BACKGROUND_ALPHA_PERCENT,
                 max = 100,
@@ -332,19 +340,20 @@ internal fun AudioLyricOverlayStylePanel(
 
 @Composable
 private fun LyricOverlaySlider(
-    label: String,
+    label: @Composable (Int) -> String,
     value: Int,
     min: Int,
     max: Int,
     onValueChangeFinished: (Int) -> Unit,
 ) {
+    var dragValue by remember(value) { mutableStateOf<Int?>(null) }
     Column(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = DesignTokens.spacingDefault),
     ) {
         Text(
-            text = label,
+            text = label(dragValue ?: value),
             color = AppTheme.colors.primaryText,
             fontSize = 15.sp,
         )
@@ -352,7 +361,11 @@ private fun LyricOverlaySlider(
             value = value,
             min = min,
             max = max,
-            onValueChangeFinished = onValueChangeFinished,
+            onValueChange = { dragValue = it },
+            onValueChangeFinished = {
+                dragValue = null
+                onValueChangeFinished(it)
+            },
         )
     }
 }

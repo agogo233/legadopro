@@ -11,6 +11,9 @@
     ],
     "deliveryWithInstall": true,
     "installationFree": false,
+    // 打包时压缩 libs: HAP 从 ~79MB 降到 ~20MB; 代价是安装时由系统把 .so 解压到应用目录,
+    // 额外占用存储空间并增加安装耗时 (默认 false = 不压缩, 安装期直接加载).
+    "compressNativeLibs": true,
     "pages": "$profile:main_pages",
     // 图片菜单"保存到相册"所需权限 (user_grant, 运行时经 abilityAccessCtrl 申请,
     // 见 Index.ets saveImageToGallery; photoAccessHelper.createAsset 写入图库需要)
@@ -248,9 +251,7 @@
           //   XML 配置导入链, 不申报。
           // - 书籍 general.epub / com.adobe.pdf (本端 PDF 阅读经官方 PDFKit 真实渲染); 电子书
           //   大类 general.ebook 与 com.amazon.* (mobi/azw3) 不在本端书籍识别链, 不申报。
-          // - 压缩 general.zip-archive / general.tar-archive / org.gnu.gnu-zip-archive /
-          //   org.gnu.gnu-zip-tar-archive (共有解包实现支持的四类; rar/7z/bz2/xz/lzma
-          //   无 native 解码, 不申报)。
+          // - ZIP 压缩包 general.zip-archive。
           // - 视频 general.mpeg-4 / org.matroska.mkv / general.ts (AVPlayer 承诺的三个
           //   文件容器; general.video 大类与 mov/flv/webm 不在承诺内, 不申报)。
           // - 音频 general.mp3 / general.mpeg-4-audio / general.aac / general.flac /
@@ -296,21 +297,6 @@
               {
                 "scheme": "file",
                 "utd": "general.zip-archive",
-                "maxFileSupported": 1
-              },
-              {
-                "scheme": "file",
-                "utd": "general.tar-archive",
-                "maxFileSupported": 1
-              },
-              {
-                "scheme": "file",
-                "utd": "org.gnu.gnu-zip-archive",
-                "maxFileSupported": 1
-              },
-              {
-                "scheme": "file",
-                "utd": "org.gnu.gnu-zip-tar-archive",
                 "maxFileSupported": 1
               },
               {

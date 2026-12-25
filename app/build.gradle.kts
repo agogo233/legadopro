@@ -75,7 +75,11 @@ val gitCommits = providers.exec {
 
 android {
     namespace = "io.legado.app"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     signingConfigs {
         // minSdk 24, v2/v3 签名已足够, 关闭 v1 省去 APK 内 JAR 签名清单 (CERT.SF+MANIFEST.MF ~220KB)
@@ -100,12 +104,13 @@ android {
         versionCode = 10000 + gitCommits
         versionName = version
         minSdk = 24
-        targetSdk = 36
+        targetSdk = 37
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         base.archivesName.set("${name}_${version}")
 
         val cronetVersion = libs.versions.cronet.get()
-        val cronetMainVersion = cronetVersion.substring(0, cronetVersion.indexOf('.')) + ".0.0.0"
+        // cronet-bundled 500.1.0 内置 Chromium 155，升级 cronet 时同步核对内核主版本
+        val cronetMainVersion = "155.0.0.0"
         buildConfigField("String", "Cronet_Version", "\"$cronetVersion\"")
         buildConfigField("String", "Cronet_Main_Version", "\"$cronetMainVersion\"")
     }
@@ -115,6 +120,8 @@ android {
     }
     androidResources {
         localeFilters += listOf("en", "zh", "zh-rHK", "zh-rTW")
+        // 位图每个资源只留最接近 xxhdpi 的一份密度副本, nodpi 与 mipmap 不受影响
+        additionalParameters += listOf("--preferred-density", "xxhdpi")
     }
     buildTypes {
         release {
@@ -189,6 +196,7 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
+        isCoreLibraryDesugaringEnabled = true
     }
 
     packaging {
@@ -199,6 +207,8 @@ android {
         resources.excludes.add("google/protobuf/**")
         resources.excludes.add("kotlin/**")
         resources.excludes.add("META-INF/versions/**")
+        // commons-codec 的 Beider-Morse 规则资源: 代码已被 R8 剥离, 运行时无调用方
+        resources.excludes.add("org/apache/commons/codec/**")
         // quick-transfer-core 的 tc 词典(1.2MB)运行时不读: 走 RemoteAssetsUtils 缓存/远程下载
         resources.excludes.add("tc/*")
         // 依赖 jar 自带的运行时无用载荷: kotlinx-coroutines 调试探测文件 / Kotlin 工具元数据 /
@@ -215,15 +225,12 @@ android {
     lint {
         disable += listOf(
             "MissingTranslation", "NewerVersionAvailable", "GradleDependency",
-            // targetSdk 36 是产品决策 (升 37 引入 Android 16 行为变更, 需单独回归验证)
+            // targetSdk 固定 37 是产品决策，不随 compileSdk 的 minorApiLevel 自动调整
             "OldTargetApi",
-            // AGP 8.13.2 是刻意保持 (AGP 9 破坏性变更, 见 build-logic 注释), 暂不升级
+            // AGP 9.5.3 是当前锁定版本 (见 gradle/libs.versions.toml)，不跟随 lint 提示自动升级
             "AndroidGradlePluginVersion",
-            // media3/appcompat 私有资源: 依赖版本固定, 资源稳定存在, 保留引用
+            // media3 私有资源: 依赖版本固定, 资源稳定存在, 保留引用
             "PrivateResource",
-            // 代码库只用 md2 (androidx.compose.material) 组件; material3 仅经 ui-tooling
-            // 传递依赖进入 classpath, 源码无任何 material3 使用, 属误报
-            "UsingMaterialAndMaterial3Libraries",
         )
     }
 }
@@ -281,6 +288,7 @@ androidComponents {
 }
 
 dependencies {
+    coreLibraryDesugaring(libs.desugar.jdk)
     testImplementation(libs.junit)
     // JVM 单测解析 TvBox json/聚合返回体需要真实 org.json (android.jar 的 org.json 在单测里是 stub)
     testImplementation(libs.json)
@@ -288,6 +296,19 @@ dependencies {
     // 仪器化测试的 TvBox 端到端用例直接起本地 Web 服务器 (Web 实现在 core/data, 运行时经它们入包)
     androidTestImplementation(libs.nanohttpd.nanohttpd)
     androidTestImplementation(libs.nanohttpd.websocket)
+    // 基线 profile 采集: generateBaselineProfile 从 :benchmark 采集并写回 app/src/appRelease/generated/baselineProfiles/
+    baselineProfile(project(":benchmark"))
+
+    constraints {
+        // 消解 play-services-basement 传递的 androidx.fragment:1.1.0，保持 InvalidFragmentVersionForActivityResult 开启
+        implementation(libs.androidx.fragment) {
+            because(
+                "play-services-basement 18.9.0 传递依赖旧版 androidx.fragment:1.1.0；" +
+                    "低于 1.3.0 会触发 InvalidFragmentVersionForActivityResult lint 阻断，" +
+                    "提升到本地缓存已有且兼容的 1.5.4，同时保持该规则开启"
+            )
+        }
+    }
 
     implementation(libs.kotlin.stdlib)
     implementation(libs.bundles.coroutines)
@@ -297,7 +318,6 @@ dependencies {
     implementation(libs.androidx.profileinstaller)
 
     implementation(libs.core.ktx)
-    implementation(libs.appcompat.appcompat)
 
     implementation(libs.runtime)
     implementation(libs.foundation)
@@ -341,18 +361,17 @@ dependencies {
     // TVBox spider jar 的壳面 (com.github.catvod.utils.Json / bean.Header 及 jar 自带 Gson 调用)
     implementation(libs.gson)
     // jar 级 Init 后台任务 (配置中心二维码) 引用 zxing, FongMi 宿主同样内置
-    implementation("com.google.zxing:core:3.5.3")
+    implementation(libs.zxing.core)
     implementation(libs.okio)
     implementation(libs.play.services.cronet)
-    implementation(libs.cronet.api)
-    implementation(libs.cronet.embedded)
+    implementation(libs.cronet.core)
+    implementation(libs.cronet.bundled)
 
     implementation(libs.coil3.compose)
     implementation(libs.coil3.gif)
     implementation(libs.coil3.network.okhttp)
 
     implementation(libs.androidsvg)
-    implementation(libs.libarchive)
 
     implementation(libs.hutool.crypto)
 }

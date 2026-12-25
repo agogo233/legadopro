@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,13 +30,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.AlertDialog
 import androidx.compose.material.CircularProgressIndicator
 import androidx.compose.material.DropdownMenuItem
 import androidx.compose.material.Icon
 import androidx.compose.material.IconButton
 import androidx.compose.material.Text
-import androidx.compose.material.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,12 +63,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.VideoResolution
-import io.legado.app.ui.compose.component.AppDialogSizes
+import io.legado.app.ui.compose.component.AlertButton
+import io.legado.app.ui.compose.component.AppAlertDialog
 import io.legado.app.ui.compose.component.ChapterLoadStateOverlay
 import io.legado.app.ui.compose.component.AppDropdownMenu
 import io.legado.app.ui.compose.component.AppRadioButton
 import io.legado.app.ui.compose.component.AppTitleBar
-import io.legado.app.ui.compose.component.appDialogSize
 import io.legado.app.ui.compose.platform.rememberColor
 import io.legado.app.ui.compose.platform.rememberPainter
 import io.legado.app.ui.compose.theme.AppTheme
@@ -129,7 +129,7 @@ import kotlin.math.abs
  * @param chapters 章节列表 (选集网格数据源)
  * @param displayTitles 章节显示标题 (与 [chapters] 同序)
  * @param countWords 是否显示章节字数 (对照 AppConfig.tocCountWords)
- * @param onOpenChapter 选集点击回调 (章节索引)
+ * @param onOpenChapter 选集点击回调 (本条章址, 禁止旧序号改投)
  */
 @Composable
 fun VideoPlayerScreenContent(
@@ -149,7 +149,7 @@ fun VideoPlayerScreenContent(
     chapters: List<BookChapter> = emptyList(),
     displayTitles: List<String> = emptyList(),
     countWords: Boolean = false,
-    onOpenChapter: (Int) -> Unit = {},
+    onOpenChapter: (String) -> Unit = {},
     // 容器背景: 恒透明, 由路由页面容器统一供给背景 (主题纯色或页面级壁纸层);
     // 黑底只在视频渲染区内 (mpv/播放器表面自绘)
     containerColor: Color = Color.Transparent,
@@ -260,7 +260,7 @@ private fun VideoBody(
     displayTitles: List<String>,
     durIndex: Int,
     countWords: Boolean,
-    onOpenChapter: (Int) -> Unit,
+    onOpenChapter: (String) -> Unit,
     videoRenderSlot: @Composable (Modifier) -> Unit,
 ) {
     // 竖屏画面 (显示比例 宽/高 < 1) 用 1:1 的画面框: 16:9 横框会把竖屏画面压成两侧大片黑边;
@@ -772,7 +772,7 @@ fun SpeedButton(
 }
 
 /**
- * 档位选择钮 (显示当前档名, 点击弹 AlertDialog 单选; 传"线路"标题即线路钮, 复用同一交互)。
+ * 档位选择钮 (显示当前档名, 点击弹单选对话框; [titleText] 覆盖对话框标题)。
  */
 @Composable
 fun ResolutionButton(
@@ -800,55 +800,46 @@ fun ResolutionButton(
             .padding(DesignTokens.spacingDefault),
     )
     if (showDialog) {
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { showDialog = false },
-            title = { Text(titleText) },
-            text = {
-                // 单选列表 (对照 app 端 VideoPlayActivity.showResolutionDialog 的 singleChoiceItems 交互;
-                // 条目不叠加额外 padding, 最小高度取主题 viewHeightLarge)
-                Column {
-                    resolutions.forEachIndexed { index, resolution ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = DesignTokens.viewHeightLarge)
-                                .selectable(
-                                    selected = index == currentResolutionIndex,
-                                    role = Role.RadioButton,
-                                    onClick = {
-                                        showDialog = false
-                                        if (index != currentResolutionIndex) {
-                                            onSwitchResolution(index)
-                                        }
-                                    },
-                                ),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
-                        ) {
-                            AppRadioButton(
+            title = titleText,
+            cancelButton = AlertButton(stringResource(Res.string.cancel)),
+        ) {
+            // 单选列表 (对照 app 端 VideoPlayActivity.showResolutionDialog 的 singleChoiceItems 交互;
+            // 条目不叠加额外 padding, 最小高度取主题 viewHeightLarge)
+            Column {
+                resolutions.forEachIndexed { index, resolution ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = DesignTokens.viewHeightLarge)
+                            .selectable(
                                 selected = index == currentResolutionIndex,
-                                onClick = null,
-                            )
-                            Text(
-                                text = resolution.name,
-                                color = AppTheme.colors.primaryText,
-                                fontSize = 16.sp,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
+                                role = Role.RadioButton,
+                                onClick = {
+                                    showDialog = false
+                                    if (index != currentResolutionIndex) {
+                                        onSwitchResolution(index)
+                                    }
+                                },
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(DesignTokens.spacingMd),
+                    ) {
+                        AppRadioButton(
+                            selected = index == currentResolutionIndex,
+                            onClick = null,
+                        )
+                        Text(
+                            text = resolution.name,
+                            color = AppTheme.colors.primaryText,
+                            fontSize = 16.sp,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showDialog = false }) {
-                    Text(stringResource(Res.string.cancel))
-                }
-            },
-            modifier = Modifier.appDialogSize(),
-            properties = AppDialogSizes.properties(),
-            shape = DesignTokens.shapeDefault,
-            backgroundColor = AppTheme.colors.background,
-        )
+            }
+        }
     }
 }
 
@@ -925,12 +916,12 @@ private val VideoLockDockOffsetY: Dp =
     -(VideoCenterControlsHeight / 2 + DesignTokens.spacingLg + VideoLockToggleSize / 2)
 
 /**
- * 锁钮停靠位: 横向贴右侧 (边距同控制层的起始边距), 纵向见 [VideoLockDockOffsetY]。
+ * 锁钮停靠位: 横向贴左侧 (边距同控制层的起始边距), 纵向见 [VideoLockDockOffsetY]。
  * 控制层内的解锁钮与锁定态共用同一处, 避免点锁后图标跳位。
  */
 private fun BoxScope.videoLockDock(): Modifier = Modifier
-    .align(Alignment.CenterEnd)
-    .padding(end = DesignTokens.spacingLg)
+    .align(AbsoluteAlignment.CenterLeft)
+    .absolutePadding(left = DesignTokens.spacingLg)
     .offset(y = VideoLockDockOffsetY)
 
 /** 锁定/解锁钮 (原 app/desktop 两份完全相同的 private 实现, 收拢为共享实现)。 */

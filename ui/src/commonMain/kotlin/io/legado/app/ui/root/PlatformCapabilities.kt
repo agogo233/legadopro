@@ -195,10 +195,6 @@ interface PlatformCapabilities {
     // Web 服务: 当前访问地址 ("" = 未运行), 开关态与副标题都由它派生
     val webServiceAddress: StateFlow<String> get() = WebServiceAddressState.flow
 
-    // 换封面源弹窗 (对照 app 端 ChangeCoverDialog)
-    fun showChangeCoverDialog(book: Book, onCoverSelected: (String) -> Unit) =
-        unsupported("更换封面源")
-
     // 评论列表对话框 (对照 app 端 ReviewListDialog BottomSheetDialogFragment)
     // 返回 true 表示平台已弹出对话框; false 时调用方回退共享列表页
     fun showReviewListDialog(
@@ -222,6 +218,9 @@ interface PlatformCapabilities {
 
     /** 保存引擎后刷新平台正在使用的朗读配置。 */
     fun onHttpTtsEdited(engine: HttpTTS) = Unit
+
+    /** 朗读引擎配置变更后按最新配置重新选路（仅已运行朗读时由各端重载，未运行不启动）。 */
+    fun onTtsEngineChanged() = Unit
 
     // 触摸滑动阈值 (对照 app 端 ViewConfiguration.get(ctx).scaledTouchSlop), 默认 0
     fun getScaledTouchSlop(): Int = 0
@@ -503,7 +502,7 @@ interface PlatformCapabilities {
     /** 异步能力查询结果流 (鸿蒙 isDesktopLyricSupported); null = 该端能力是静态的。 */
     val audioLyricOverlaySupportFlow: StateFlow<Boolean>? get() = null
 
-    /** 浮窗字号/颜色/背景是否可调 (鸿蒙系统歌词组件不开放样式时为 false)。 */
+    /** 浮窗字号/颜色/背景控件与次行开关是否可用 (鸿蒙系统歌词组件自绘整段 LRC 时为 false)。 */
     val audioLyricOverlayVisualStyleSupported: Boolean get() = true
 
     /** 是否需要在音频页溢出菜单里额外提供"歌词外观"入口 (浮窗自身没有设置按钮的端)。 */
@@ -536,6 +535,9 @@ interface PlatformCapabilities {
      * 开关拨了完全无效 —— 所以不支持的端直接隐藏条目。
      */
     val cronetSupported: Boolean get() = false
+
+    /** 是否支持系统主屏手势自动进入视频 PiP (Android 12+ 且设备支持 PiP)。 */
+    val autoPipSupported: Boolean get() = false
 
     /**
      * 是否能切应用内语言 (其他设置里的"语言"条目 gate)。

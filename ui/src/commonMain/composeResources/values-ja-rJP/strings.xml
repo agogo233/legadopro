@@ -149,6 +149,8 @@
     <string name="download_count">Downloaded %1$d/%2$d</string>
     <string name="import_select_book">Import selected book(s)</string>
     <string name="threads_num_title">Number of concurrent tasks</string>
+    <string name="default_concurrent_rate">既定の同時実行率</string>
+    <string name="default_concurrent_rate_s">書源で同時実行率が未設定の場合に使用する同時実行率</string>
     <string name="change_icon">Change icon</string>
     <string name="remove_from_bookshelf">Remove</string>
     <string name="start_read">Start reading</string>
@@ -160,7 +162,6 @@
     <string name="bookshelf_px_0">By recent list</string>
     <string name="bookshelf_px_1">By update time</string>
     <string name="bookshelf_px_2">By book title</string>
-    <string name="bookshelf_px_3">By sort manually</string>
     <string name="searchHistory">Search history</string>
     <string name="clear">Clear</string>
     <string name="showLine">Display divider</string>
@@ -193,6 +194,7 @@
     <string name="paragraph_size">Paragraph spacing</string>
     <string name="to_top">To Top</string>
     <string name="selection_to_top">Selection To Top</string>
+    <string name="selection_unpin">選択の固定を解除</string>
     <string name="to_bottom">To Bottom</string>
     <string name="selection_to_bottom">Selection To Bottom</string>
     <string name="threads_num">Current threads %s</string>
@@ -305,6 +307,7 @@
     <string name="to">To</string>
     <string name="use_regex">Using Regex</string>
     <string name="text_indent">Indent</string>
+    <string name="text_indent_level">インデント%1$d</string>
     <string name="indent_0">None</string>
     <string name="indent_1">Indent with 1 chars</string>
     <string name="indent_2">Indent with 2 chars</string>
@@ -462,7 +465,7 @@
     <string name="error">Error</string>
     <string name="language">Language</string>
     <string name="read_record">Read record</string>
-    <string name="thread_count">Thread count</string>
+    <string name="thread_count">スレッド数と同時実行率</string>
     <string name="all_read_time">Total read time</string>
     <string name="import_str">Import</string>
     <string name="export_str">Export</string>
@@ -542,6 +545,8 @@
     <string name="background_image_blurring">Background image blurring</string>
     <string name="need_login">需登录</string>
     <string name="pref_cronet_summary">使用Cronet网络组件</string>
+    <string name="auto_pip_title">自動 PiP</string>
+    <string name="auto_pip_summary">動画の再生中にホーム画面へ戻ると、自動的に PiP に切り替えます</string>
     <string name="upload_url">创建分享链接</string>
     <string name="download_url_rule">downloadUrlRule(downloadUrls)</string>
     <string name="sort_by_respondTime">Sort by respond time</string>
@@ -766,7 +771,6 @@
     <string name="default_version">当前</string>
     <string name="official_version">正式版</string>
     <string name="beta_release_version">测试版</string>
-    <string name="beta_releaseA_version">共存版</string>
     <string name="stream_read_aloud_audio">流式播放音频</string>
     <string name="stream_read_aloud_audio_summary">即边下边播，网络不好时播放会断断续续，仅TTS源有效</string>
     <string name="pause_read_aloud_while_phone_calls_title">来电期间暂停朗读</string>
@@ -882,6 +886,17 @@
     <string name="tvbox_searchable">検索可</string>
     <string name="tvbox_filterable">絞り込み可</string>
     <string name="tvbox_jars">Spider ジャー</string>
+    <string name="compat_pack_section">互換パック</string>
+    <string name="compat_pack_install">インストール</string>
+    <string name="compat_pack_update">更新</string>
+    <string name="compat_pack_uninstall">アンインストール</string>
+    <string name="compat_pack_installed">インストール済み</string>
+    <string name="compat_pack_downloading">ダウンロード中…</string>
+    <string name="compat_pack_download_progress">%1$d / %2$d バイト</string>
+    <string name="compat_pack_restart_required">再起動後に有効</string>
+    <string name="compat_pack_install_request_title">実行環境がありません</string>
+    <string name="compat_pack_install_request_message">%1$s 実行環境がインストールされていません。今すぐインストールしますか？利用にはアプリの再起動が必要です。現在の操作は自動的に再試行されません。</string>
+    <string name="compat_pack_remove_confirm">%1$s を削除しますか？変更を適用するにはアプリの再起動が必要です。</string>
     <string name="tvbox_jar_idle">未ダウンロード</string>
     <string name="tvbox_jar_loading">読込中</string>
     <string name="tvbox_jar_ready">利用可</string>

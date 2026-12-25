@@ -3,6 +3,7 @@ package io.legado.app.ui.book.read.page.provider
 import io.legado.app.data.entities.Book
 import io.legado.app.ui.book.read.page.entities.TextLine
 import io.legado.app.ui.book.read.page.entities.TextPage
+import io.legado.app.ui.book.read.page.entities.TextRuby
 import io.legado.app.ui.book.read.page.entities.column.BaseColumn
 import io.legado.app.ui.book.read.page.entities.column.ImageColumn
 import io.legado.app.ui.book.read.page.entities.column.TextColumn
@@ -387,19 +388,26 @@ object PaginationEngine {
                 }
             } else {
                 // 正文普通段落
+                val align = paragraph.align
                 for ((lineIdx, line) in paragraph.lines.withIndex()) {
-                    prepareNextPageIfNeed(durY + line.textHeight)
-                    val textLine = TextLine(isTitle = false)
+                    val extraTop = line.extraTop
+                    val extraBottom = line.extraBottom
+                    prepareNextPageIfNeed(durY + extraTop + line.textHeight + extraBottom)
+                    val textLine = TextLine(isTitle = false, extraTop = extraTop, extraBottom = extraBottom)
                     textLine.paragraphNum = line.paragraphNum
 
-                    val indentX = if (line.indentLength > 0 && line.indentWidth > 0f) {
+                    val indentX = if (align == 0 && line.indentLength > 0 && line.indentWidth > 0f) {
                         addIndentChars(textLine, line.indentLength, line.indentWidth)
                     } else 0f
 
-                    val startX = indentX
+                    val startX = when (align) {
+                        1 -> (config.visibleWidth - line.desiredWidth) / 2f
+                        2 -> config.visibleWidth - line.desiredWidth
+                        else -> indentX
+                    }
                     val isLast = lineIdx == paragraph.lines.lastIndex
                     val lineImgList = if (line.images.isNotEmpty()) line.images.toMutableList() else null
-                    if (isLast || !config.textFullJustify) {
+                    if (align != 0 || isLast || !config.textFullJustify) {
                         addCharsToLineNatural(
                             textLine, line.words, startX, line.widths, lineImgList, line.drawOffsets,
                         )
@@ -409,17 +417,40 @@ object PaginationEngine {
                             lineImgList, line.drawOffsets,
                         )
                     }
+                    val indentColumns = if (align == 0 && line.indentLength > 0 && line.indentWidth > 0f) {
+                        line.indentLength
+                    } else 0
+                    if (line.rubies.isNotEmpty()) {
+                        val columns = textLine.columns
+                        val rubies = ArrayList<TextRuby>(line.rubies.size)
+                        for (ruby in line.rubies) {
+                            val first = columns.getOrNull(indentColumns + ruby.startWord) ?: continue
+                            val last = columns.getOrNull(indentColumns + ruby.endWord - 1) ?: continue
+                            rubies.add(TextRuby(first.start, last.end, ruby.annotation))
+                        }
+                        textLine.rubies = rubies
+                    }
+                    if (line.styles.isNotEmpty()) {
+                        val columns = textLine.columns
+                        for (lineStyle in line.styles) {
+                            val from = indentColumns + lineStyle.startWord
+                            val to = minOf(indentColumns + lineStyle.endWord, columns.size)
+                            for (i in from until to) {
+                                (columns[i] as? TextColumn)?.style = lineStyle.style
+                            }
+                        }
+                    }
                     if (config.doublePage) textLine.isLeftLine = absStartX < config.viewWidth / 2
                     textLine.text = line.text
                     textLine.lineTop = config.paddingTop + durY
-                    textLine.lineBottom = textLine.lineTop + line.textHeight
-                    textLine.lineBase = textLine.lineBottom - line.descent
+                    textLine.lineBottom = textLine.lineTop + extraTop + line.textHeight + extraBottom
+                    textLine.lineBase = textLine.lineTop + extraTop + line.textHeight - line.descent
                     textLine.isParagraphEnd = line.isParagraphEnd
                     textLine.chapterPosition = calcChapterPosition(stringBuilder.length)
                     textLine.pagePosition = stringBuilder.length
                     stringBuilder.append(line.text)
                     pendingTextPage.addLine(textLine)
-                    durY += line.textHeight * config.lineSpacingExtra
+                    durY += line.textHeight * config.lineSpacingExtra + extraTop + extraBottom
                     if (pendingTextPage.height < durY) pendingTextPage.height = durY
                 }
                 durY += paragraph.textHeight * config.paragraphSpacing / 10f

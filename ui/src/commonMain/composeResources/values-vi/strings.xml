@@ -148,6 +148,8 @@
     <string name="download_count">Đã tải %1$d/%2$d</string>
     <string name="import_select_book">Nhập sách đã chọn</string>
     <string name="threads_num_title">Số luồng đồng thời</string>
+    <string name="default_concurrent_rate">Tỷ lệ đồng thời mặc định</string>
+    <string name="default_concurrent_rate_s">Tỷ lệ đồng thời dùng khi nguồn sách chưa đặt</string>
     <string name="change_icon">Thay đổi biểu tượng</string>
     <string name="remove_from_bookshelf">Xóa khỏi tủ sách</string>
     <string name="start_read">Bắt đầu đọc</string>
@@ -159,7 +161,6 @@
     <string name="bookshelf_px_0">Theo danh sách gần đây</string>
     <string name="bookshelf_px_1">Theo thời gian cập nhật</string>
     <string name="bookshelf_px_2">Theo tên sách</string>
-    <string name="bookshelf_px_3">Sắp xếp thủ công</string>
     <string name="searchHistory">Lịch sử tìm kiếm</string>
     <string name="clear">Xóa</string>
     <string name="showLine">Hiển thị dải phân cách</string>
@@ -192,6 +193,7 @@
     <string name="paragraph_size">Khoảng cách đoạn</string>
     <string name="to_top">Lên đầu</string>
     <string name="selection_to_top">Chọn lên đầu</string>
+    <string name="selection_unpin">Bỏ chọn lên đầu</string>
     <string name="to_bottom">Xuống cuối</string>
     <string name="selection_to_bottom">Chọn xuống cuối</string>
     <string name="threads_num">Số luồng hiện tại %s</string>
@@ -305,6 +307,7 @@
     <string name="to">Đến</string>
     <string name="use_regex">Sử dụng Regex</string>
     <string name="text_indent">Thụt lề</string>
+    <string name="text_indent_level">Thụt lề %1$d</string>
     <string name="indent_0">Không có</string>
     <string name="indent_1">Thụt lề 1 ký tự</string>
     <string name="indent_2">Thụt lề 2 ký tự</string>
@@ -463,7 +466,7 @@
     <string name="error">Lỗi</string>
     <string name="language">Ngôn ngữ</string>
     <string name="read_record">Lịch sử đọc</string>
-    <string name="thread_count">Số luồng</string>
+    <string name="thread_count">Số luồng và tỷ lệ đồng thời</string>
     <string name="all_read_time">Tổng thời gian đọc</string>
     <string name="import_str">Nhập</string>
     <string name="export_str">Xuất</string>
@@ -546,6 +549,8 @@
     <string name="read_aloud_by_page_summary">Lật trang kịp thời, có tạm dừng khi lật trang</string>
     <string name="need_login">cần đăng nhập</string>
     <string name="pref_cronet_summary">Sử dụng thành phần mạng Cronet</string>
+    <string name="auto_pip_title">PiP tự động</string>
+    <string name="auto_pip_summary">Quay về màn hình chính khi video đang phát để tự động vào PiP</string>
     <string name="upload_url">tải lên url</string>
     <string name="download_url_rule">Quy tắc URL tải xuống(downloadUrls)</string>
     <string name="respondTime">Thời gian phản hồi: %1$d ms</string>
@@ -766,7 +771,6 @@
     <string name="default_version">Hiện tại</string>
     <string name="official_version">Phiên bản chính thức</string>
     <string name="beta_release_version">Phiên bản beta</string>
-    <string name="beta_releaseA_version">Phiên bản song song</string>
     <string name="stream_read_aloud_audio">Phát âm thanh trực tuyến</string>
     <string name="stream_read_aloud_audio_summary">Tức là vừa tải vừa phát, khi mạng kém thì phát sẽ bị gián đoạn, chỉ có nguồn TTS mới có hiệu lực</string>
     <string name="pause_read_aloud_while_phone_calls_title">Tạm dừng đọc trong khi gọi điện</string>
@@ -967,6 +971,17 @@
     <string name="tvbox_searchable">Tim duoc</string>
     <string name="tvbox_filterable">Loc duoc</string>
     <string name="tvbox_jars">Spider jar</string>
+    <string name="compat_pack_section">Gói tương thích</string>
+    <string name="compat_pack_install">Cài đặt</string>
+    <string name="compat_pack_update">Cập nhật</string>
+    <string name="compat_pack_uninstall">Gỡ cài đặt</string>
+    <string name="compat_pack_installed">Đã cài đặt</string>
+    <string name="compat_pack_downloading">Đang tải xuống…</string>
+    <string name="compat_pack_download_progress">%1$d / %2$d byte</string>
+    <string name="compat_pack_restart_required">Có hiệu lực sau khi khởi động lại</string>
+    <string name="compat_pack_install_request_title">Thiếu môi trường chạy</string>
+    <string name="compat_pack_install_request_message">Môi trường chạy %1$s chưa được cài đặt. Cài đặt ngay? Hãy khởi động lại ứng dụng để sử dụng; thao tác hiện tại sẽ không tự động thử lại.</string>
+    <string name="compat_pack_remove_confirm">Gỡ %1$s? Hãy khởi động lại ứng dụng để thay đổi có hiệu lực.</string>
     <string name="tvbox_jar_idle">Chua tai</string>
     <string name="tvbox_jar_loading">Dang tai</string>
     <string name="tvbox_jar_ready">San sang</string>

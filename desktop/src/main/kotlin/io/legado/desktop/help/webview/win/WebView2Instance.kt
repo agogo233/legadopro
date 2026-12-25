@@ -10,6 +10,7 @@ import com.sun.jna.ptr.IntByReference
 import com.sun.jna.ptr.PointerByReference
 import com.sun.jna.win32.StdCallLibrary
 import io.legado.app.constant.AppLog
+import io.legado.app.utils.ignoreError
 import io.legado.app.help.RssToolbarActions
 import io.legado.app.help.file.AppFilesDirs
 import kotlinx.coroutines.CompletableDeferred
@@ -234,6 +235,10 @@ internal class WebView2Instance private constructor(
     /** 用户点窗口 X 的回调。 */
     @Volatile
     var onWindowClose: (() -> Unit)? = null
+
+    /** 页面调用 window.close() 的回调 (页面仍存活, 调用方先回传结果再关窗)。 */
+    @Volatile
+    var onWindowCloseRequested: (() -> Unit)? = null
 
     /** 可见窗口的 CustomTab 工具栏 (无头实例为 null)。loop 线程创建, 之后只读。 */
     @Volatile
@@ -606,7 +611,7 @@ internal class WebView2Instance private constructor(
         WebView2Loop.post {
             // 与 DestroyWindow 同一任务: dispose 后队列残留任务见句柄为 null 直接跳过
             tb?.dispose()
-            runCatching { vtbl(controller, Wv2.CTRL_CLOSE) }
+            ignoreError { vtbl(controller, Wv2.CTRL_CLOSE) }
             // get_CoreWebView2 出参是 AddRef 过的; 少这次 Release 会让 CoreWebView2
             // 连同它持有的事件 handler 永不回收
             comRelease(webview)
@@ -628,8 +633,8 @@ internal class WebView2Instance private constructor(
                         .value != 0
                 } ?: true
                 val url = readSource().orEmpty()
-                if (!success) runCatching { onNavigationFailed?.invoke(url) }
-                runCatching { onNavigationCompleted?.invoke(url) }
+                if (!success) ignoreError { onNavigationFailed?.invoke(url) }
+                ignoreError { onNavigationCompleted?.invoke(url) }
                 return S_OK
             }
         })
@@ -653,6 +658,15 @@ internal class WebView2Instance private constructor(
         })
         vtbl(webview, Wv2.WV_ADD_NAVIGATION_STARTING, navStarting.pointer, token)
         navStarting.disown()
+
+        val windowCloseRequested = ComHandler(object : ComInvokeEventCb {
+            override fun callback(self: Pointer, sender: Pointer?, args: Pointer?): Int {
+                ignoreError { onWindowCloseRequested?.invoke() }
+                return S_OK
+            }
+        })
+        vtbl(webview, Wv2.WV_ADD_WINDOW_CLOSE_REQUESTED, windowCloseRequested.pointer, token)
+        windowCloseRequested.disown()
 
         // 资源嗅探才装: 全量拦截每个子请求开销不小, 非 sourceRegex 场景不需要
         if (!sniffResources) {
@@ -894,7 +908,7 @@ internal class WebView2Instance private constructor(
                                 if (errorCode == S_OK && result != null) {
                                     vtbl(result, 1)
                                     cont.resume(hwnd to result) { _, resource, _ ->
-                                        resource?.let { (window, nativeController) ->
+                                        resource.let { (window, nativeController) ->
                                             WebView2Loop.post {
                                                 vtbl(nativeController, Wv2.CTRL_CLOSE)
                                                 comRelease(nativeController)
@@ -984,7 +998,7 @@ internal class WebView2Instance private constructor(
 
                                             // 关闭统一走 onWindowClose -> close(), 不让 DefWindowProc 直接销毁
                                             WinUser.WM_CLOSE -> {
-                                                runCatching { onWindowClose?.invoke() }
+                                                ignoreError { onWindowClose?.invoke() }
                                                 true
                                             }
 

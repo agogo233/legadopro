@@ -56,6 +56,7 @@ import io.legado.app.ui.book.manga.config.MangaFooterConfig
 import io.legado.app.ui.book.manga.entities.BaseMangaPage
 import io.legado.app.ui.book.manga.entities.MangaCellState
 import io.legado.app.ui.book.manga.entities.MangaPage
+import io.legado.app.ui.book.manga.render.AdjacentChapterCell
 import io.legado.app.ui.book.manga.render.MangaReaderBackground
 import io.legado.app.ui.book.manga.render.MangaRenderLayer
 import io.legado.app.ui.book.manga.render.MangaRenderState
@@ -85,6 +86,7 @@ import legado.ui.generated.resources.bottom_line
 import legado.ui.generated.resources.chapter_list
 import legado.ui.generated.resources.click_regional_config
 import legado.ui.generated.resources.disable_manga_page_anim
+import legado.ui.generated.resources.dynamic_loading
 import legado.ui.generated.resources.enable_auto_page_scroll
 import legado.ui.generated.resources.enable_manga_horizontal_scroll
 import legado.ui.generated.resources.hide_manga_title
@@ -158,15 +160,16 @@ private val mangaMenuKey = listOf(AppShortcut(Key.Menu))
  *   滚动, 不得据此跨章
  * @param onSeekToPage SeekBar 拖动定位到章内页 (对照 app 端 skipToPage); 携带申请冻结的
  *   身份 (页号、章索引、书址、源址、代际), 供接收方在写共享状态时刻核对归属
- * @param isOwnerCurrent 期望 owner 是否与共享实时状态一致 (只读查询, 无锁/token/IO);
+ * @param isOwnerCurrent 期望 owner 是否与共享实时状态一致 (主线程只读查询);
  *   拖动定位 resolve 生效一刻先核对真实当前 owner, 再核对渲染镜像
  * @param onRetry 错误重试
+ * @param onRetryAdjacent 前后章占位条重试 (只补装缺失的相邻章, 不重定位当前页)
  * @param onOpenToc 打开目录回调
  * @param onOpenBookInfo 打开书籍详情 (标题栏点击)
  * @param onAddBookmark 添加书签
  * @param onSaveImage 长按图片保存 (参数为图片 url)
  * @param onToggleHorizontal 切换横/纵向翻页
- * @param preloadImage 图片预加载执行体 (对照 app 端 Coil3 WRITE_ONLY 预载, 未提供则不预载)
+ * @param preloadImage 图片预加载执行体 (缓存未命中才取数解码写内存缓存, 未提供则不预载)
  * @param imageSlot 平台图片渲染插槽：(url, modifier, horizontal, colorFilterConfig, grayEnabled, onLoadState, retryTick) -> Compose 图片组件;
  *    onLoadState 由平台上报单元格加载状态, retryTick 供"重新加载"点击驱动平台重试 (对照 app 端 MangaPageImageView.retry())
  */
@@ -183,6 +186,9 @@ fun MangaReaderScreenContent(
     horizontal: Boolean,
     autoPageSpeed: Int,
     loadState: ChapterLoadState,
+    /** 前/后章装载状态: 非 Idle 时列表最前/最后显示占位条 */
+    prevLoadState: ChapterLoadState = ChapterLoadState.Idle,
+    nextLoadState: ChapterLoadState = ChapterLoadState.Idle,
     /** 一次性定位请求 (初始打开/菜单切章/目录选章/书签跳转/重载/云进度/换源发出) */
     positionRequest: MangaPositionRequest? = null,
     /** 内容重建身份号 (每次发布新内容自增); 内容层用它判断"新内容到了, 该消费请求了" */
@@ -220,6 +226,7 @@ fun MangaReaderScreenContent(
     onSeekToPage: (Int, ChapterMoveOwner) -> Unit = { _, _ -> },
     isOwnerCurrent: (ChapterMoveOwner) -> Boolean = { false },
     onRetry: () -> Unit,
+    onRetryAdjacent: () -> Unit,
     onRefresh: () -> Unit = {},
     onOpenToc: () -> Unit = {},
     onOpenBookInfo: () -> Unit = {},
@@ -301,6 +308,7 @@ fun MangaReaderScreenContent(
     renderState.items = items
     renderState.contentBookUrl = contentBookUrl
     renderState.contentGeneration = contentGeneration
+    renderState.jumpPending = positionRequest != null
     renderState.curChapterIndex = curChapterIndex
     renderState.isOwnerCurrent = isOwnerCurrent
     renderState.book = book
@@ -309,9 +317,8 @@ fun MangaReaderScreenContent(
     renderState.grayEnabled = grayEnabled
     // 对照 app 端 initRenderLayer: GIF 播完翻页只在横向模式生效
     renderState.gifAutoNext = gifAutoNext && horizontal
-    // -1 不限制预载数量 (方向和触发仍由可见区间驱动); 正数按运行时有效值收敛到 0..30
-    renderState.preloadCount = preDownloadNum.coerceIn(0, 30)
-    renderState.preloadUnlimited = preDownloadNum < 0
+    // 0 不限制预载数量 (方向和触发仍由可见区间驱动); 取值由配置层钳制在 0..30
+    renderState.preloadCount = preDownloadNum
     renderState.preloadExecutor = preloadImage
 
     /**
@@ -515,6 +522,15 @@ fun MangaReaderScreenContent(
             .fillMaxSize()
             .background(MangaReaderBackground)
     ) {
+        // 前/后章装载占位 (用户拍板): 列表最前/最后一条, 转圈文案 = "正在加载" + "上一章/下一章",
+        // 失败沿用整屏失败页同款文案与重新加载; 重试只补装缺失的相邻章, 不重定位当前页
+        val prevLoadingText =
+            stringResource(Res.string.dynamic_loading) + stringResource(Res.string.previous_chapter)
+        val nextLoadingText =
+            stringResource(Res.string.dynamic_loading) + stringResource(Res.string.next_chapter)
+        // 整页加载/失败覆盖层是透明的, 其下列表是旧内容或空批: 此时相邻章占位会与覆盖层的
+        // 转圈文案在屏幕中央重叠 (横向整页占位), 只在覆盖层收起后才挂占位
+        val adjacentVisible = loadState == ChapterLoadState.Idle
         MangaRenderLayer(
             renderState,
             // pageCell 在签名里位于 footer 之前, 不能用尾随 lambda (会绑到 footer)
@@ -533,6 +549,12 @@ fun MangaReaderScreenContent(
                         renderState = renderState,
                     )
                 }
+            },
+            header = prevLoadState.takeIf { adjacentVisible && it != ChapterLoadState.Idle }?.let { state ->
+                { AdjacentChapterCell(state, prevLoadingText, horizontal, onRetryAdjacent) }
+            },
+            footer = nextLoadState.takeIf { adjacentVisible && it != ChapterLoadState.Idle }?.let { state ->
+                { AdjacentChapterCell(state, nextLoadingText, horizontal, onRetryAdjacent) }
             },
         )
 
@@ -1069,7 +1091,7 @@ private fun MangaOverflowMenu(
     onAddBookmark: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val preDownloadText = if (preDownloadNum < 0) {
+    val preDownloadText = if (preDownloadNum == 0) {
         stringResource(Res.string.unlimited)
     } else {
         stringResource(Res.string.pre_download_m, preDownloadNum)
@@ -1197,9 +1219,8 @@ private fun ChapterNavText(text: String, color: Color, onClick: () -> Unit) {
         fontSize = 14.sp,
         maxLines = 1,
         modifier = Modifier
-            .padding(horizontal = DesignTokens.spacingMd)
             .clickable { onClick() }
-            .padding(vertical = DesignTokens.spacingMd),
+            .padding(DesignTokens.spacingMd),
     )
 }
 

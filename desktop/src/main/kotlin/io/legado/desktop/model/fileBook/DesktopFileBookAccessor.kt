@@ -3,16 +3,14 @@ package io.legado.desktop.model.fileBook
 import io.legado.app.constant.BookType
 import io.legado.app.constant.PreferKey
 import io.legado.app.data.AppDbProviders
+import io.legado.app.utils.ignoreError
 import io.legado.app.data.entities.BaseSource
 import io.legado.app.data.entities.Book
 import io.legado.app.exception.NoStackTraceException
+import io.legado.app.help.archive.ZipArchiveCodec
 import io.legado.app.help.book.BookStorageProviders
 import io.legado.app.help.book.LocalBookLocators
 import io.legado.app.help.book.addType
-import io.legado.app.help.book.archiveName
-import io.legado.app.help.book.effectiveBookSaveDir
-import io.legado.app.help.book.getRemoteUrl
-import io.legado.app.help.book.isArchive
 import io.legado.app.help.book.isEpub
 import io.legado.app.help.book.isImage
 import io.legado.app.help.book.isLocal
@@ -40,6 +38,7 @@ import io.legado.app.model.fileBook.FileBookAccessor
 import io.legado.app.model.fileBook.FileBookLocalImportShared
 import io.legado.app.model.fileBook.FileBookProviders
 import io.legado.app.model.fileBook.TextFile
+import io.legado.app.model.fileBook.openBookInputStreamWithFallbacks
 import io.legado.app.utils.FileUtilsBase
 import io.legado.app.utils.InputStream
 import io.legado.app.utils.MD5Utils
@@ -50,24 +49,11 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
 import java.io.File
-import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Paths
 import java.util.Locale
 import org.jaudiotagger.audio.AudioFileIO
-
-/**
- * 压缩包解压能力三件套 (校验格式/解压/列条目)。
- *
- * :desktop 以 DesktopArchiveCodec (commons-compress + junrar) 实现; 未注入时,
- * 相关操作显式报错 —— 保证 txt/epub/cbz 基础导入链路不背重依赖。
- */
-interface DesktopArchiveSupport {
-    fun checkArchive(name: String)
-    fun unArchive(archiveFile: File, destDir: File, filter: ((String) -> Boolean)?): List<File>
-    fun getFilesName(archiveFile: File, filter: ((String) -> Boolean)?): List<String>
-}
 
 /**
  * 桌面端 [FileBookAccessor] 最小化实现。
@@ -79,9 +65,7 @@ interface DesktopArchiveSupport {
  * 需注册本最小化实现。
  *
  * # 与 app 端行为差异
- * - 压缩包: 无 native libarchive, 走 [DesktopArchiveSupport] 注入实现 (:desktop 为
- *   DesktopArchiveCodec, commons-compress + junrar); 7z 的 BCJ2 编码不支持
- *   (commons-compress 限制), 其余格式对齐。未注入 DesktopArchiveSupport → 压缩包导入/解压显式报错
+ * - ZIP 导入、解压和列举使用共享 [ZipArchiveCodec]。
  * - PDF: 注入 [BaseFileBook] 处理器 (:desktop 传共享 PdfFileShared 骨架, 渲染后端
  *   DesktopPdfRenderPort 经 PdfRenderProviders 注册) 替代。未注入 pdfHandler → PDF 书读取显式报错
  * - 文件保存: 落用户在"书籍保存位置"选定的目录 (与 Android 端 `defaultBookTreeUri` 同语义;
@@ -91,8 +75,6 @@ interface DesktopArchiveSupport {
  * 模式参考 [io.legado.desktop.help.book.DesktopBookHelpAccessor]。
  */
 class DesktopFileBookAccessor(
-    /** 压缩包解压能力; null = 不支持 (未注入, commons-compress/junrar 重依赖留 :desktop) */
-    private val archiveSupport: DesktopArchiveSupport? = null,
     /** PDF 书处理器 ([BaseFileBook], :desktop 传共享 PdfFileShared); null = 不支持 */
     private val pdfHandler: BaseFileBook? = null,
 ) : FileBookAccessor {
@@ -180,38 +162,15 @@ class DesktopFileBookAccessor(
     }
 
     /**
-     * 同步叶子的下载回退: 本方法要返回 InputStream, 只能阻塞等下载完成。
-     *
-     * 阻塞形态不变, 但**不**自建无父作用域: [parent] 是本页真实请求 Job (取消即停下这次回退),
-     * 没有可归属的请求时 (纯解析入口) 传 null, 本叶自己当根, 不去借页面外的 Job。
-     * [FileBook.downloadRemoteBook] 本身是挂起函数, 挂起链一律直接调它, 不走这条。
+     * 本地文件打开失败时与其余三端共用同一回退链: 按压缩包名重新解包, 再 WebDav 下载。
+     * 首次未命中清掉本地路径缓存, 避免读继续沿用已失效的解析结果。
      */
-    private fun downloadRemoteBookBlocking(book: Book, parent: Job?): Boolean =
-        runBlocking(parent ?: kotlin.coroutines.EmptyCoroutineContext) {
-            FileBook.downloadRemoteBook(book)
-        }
-
-    override fun getBookInputStream(book: Book, parent: Job?): InputStream {
-        // 对齐 app 端 FileBookAccessorImpl.getBookInputStream: 文件失效时回退
-        // "重新解压压缩包" → "下载远程文件", 全失败才抛 FileNotFoundException
-        val inputStream = openLocalFile(book) ?: run {
-            LocalBookLocators.get().removeLocalPathCache(book)
-            val archiveFile = findArchiveFile(book)
-            val webDavUrl = book.getRemoteUrl()
-            if (archiveFile != null) {
-                importFromArchive(archiveFile.toURI().toString(), book.originName, parent) {
-                    it.contains(book.originName)
-                }.firstOrNull()?.let { getBookInputStream(it, parent) }
-            } else if (webDavUrl != null && downloadRemoteBookBlocking(book, parent)) {
-                getBookInputStream(book, parent)
-            } else {
-                null
-            }
-        }
-        if (inputStream != null) return inputStream
-        LocalBookLocators.get().removeLocalPathCache(book)
-        throw FileNotFoundException("${book.bookUrl} 文件不存在")
-    }
+    override fun getBookInputStream(book: Book, parent: Job?): InputStream =
+        openBookInputStreamWithFallbacks(
+            book = book,
+            parent = parent,
+            openLocal = ::openLocalFile,
+        )
 
     /**
      * 打开 bookUrl 指向的本地文件; 引用失效时由 [LocalBookLocators.get().getReadableFileRef]
@@ -221,14 +180,6 @@ class DesktopFileBookAccessor(
         val path = runCatching { LocalBookLocators.get().getReadableFileRef(book) }.getOrNull()
             ?: return null
         return File(path).inputStream()
-    }
-
-    /** 压缩包子书: 在 books 目录按 archiveName 找回原压缩包 (对齐 app 端 `Book.getArchiveUri`)。 */
-    private fun findArchiveFile(book: Book): File? {
-        if (!book.isArchive) return null
-        val name = runCatching { book.archiveName }.getOrNull() ?: return null
-        val dir = effectiveBookSaveDir() ?: return null
-        return File(dir, name).takeIf { it.isFile }
     }
 
     override fun getLastModified(book: Book): Result<Long> {
@@ -256,8 +207,7 @@ class DesktopFileBookAccessor(
             archiveTempFolderName + "/req-" + java.util.UUID.randomUUID(),
         )
         try {
-        // 对齐 app 端 ArchiveUtils.deCompress: 按 filter 过滤条目, 解到目标目录, 返回文件列表
-        val files = deCompress(archiveFile, workDir, filter)
+        val files = ZipArchiveCodec.unArchive(archiveFile, workDir, filter)
         if (files.isEmpty()) {
             throw NoStackTraceException(appString(AppStringKey.unsupport_archivefile_entry))
         }
@@ -279,34 +229,15 @@ class DesktopFileBookAccessor(
         }
         return result
         } finally {
-            runCatching { workDir.deleteRecursively() }
+            ignoreError { workDir.deleteRecursively() }
         }
-    }
-
-    /**
-     * 解压到每请求独占目录并返回解出的文件。
-     *
-     * 对齐 app 端 `ArchiveUtils.deCompress` + `LibArchiveUtils.unArchive` 语义
-     * (md5(uri) 命名工作目录 / 路径穿越校验 / filter 过滤条目), 底层换
-     * [DesktopArchiveCodec] (commons-compress + junrar) 替代 native libarchive。
-     */
-    private fun deCompress(
-        archiveFile: File,
-        destDir: File,
-        filter: ((String) -> Boolean)?
-    ): List<File> {
-        val codec = archiveSupport
-            ?: throw UnsupportedOperationException("压缩包解压需注入 archiveSupport (commons-compress/junrar 留 :desktop), 未注入即不支持")
-        codec.checkArchive(archiveFile.name)
-        destDir.mkdirs()
-        return codec.unArchive(archiveFile, destDir, filter)
     }
 
     /**
      * 导入本地文件 (原 `FileBook.importLocalFile(FileDoc)`)。
      *
      * 判型 / 构造 Book / 落库在 [FileBookLocalImportShared] (四端唯一一份), 此处只取平台文件信息。
-     * 压缩包判据仍用本端解包能力 ([getArchiveFilesName], 解包器未注入时由其报错)。
+     * ZIP 内书籍判定复用 [getArchiveFilesName]。
      */
     override fun importLocalFile(uriStr: String): Book = importLocalFile(uriStr, null)
 
@@ -329,26 +260,16 @@ class DesktopFileBookAccessor(
         )
     }
 
-    /**
-     * 遍历压缩包获取条目名 (读取失败返回空列表)。
-     *
-     * 注: app 端 `LibArchiveUtils.getFilesName` 在 filter 为 null 时恒返回空列表
-     * (`filter != null && filter(name)`), 桌面端保持"无 filter 即全量"的既有行为,
-     * 否则 [importLocalFile] 的压缩包内选书会失效。
-     */
+    /** 列出全部非目录条目供导入选书；后缀不支持/枚举失败原样抛异常，不得当作空列表。 */
     private fun getArchiveFilesName(archiveFile: File): List<String> {
-        val codec = archiveSupport
-            ?: throw UnsupportedOperationException("压缩包解压需注入 archiveSupport (commons-compress/junrar 留 :desktop), 未注入即不支持")
-        codec.checkArchive(archiveFile.name)
-        return runCatching {
-            codec.getFilesName(archiveFile, null)
-        }.getOrElse { emptyList() }
+        ZipArchiveCodec.checkArchive(archiveFile.name)
+        return ZipArchiveCodec.getFilesName(archiveFile)
     }
 
     override fun deleteBook(book: Book, deleteOriginal: Boolean) {
         // 对齐 app 端 FileBook.deleteBook: 章节缓存与封面在应用私有区, 删不掉不影响用户的源文件,
         // 尽力而为即可; 源文件删不掉则抛出原因 (见 deleteSourceFile), 由上层如实提示。
-        runCatching {
+        ignoreError {
             BookStorageProviders.get().clearCache(book)
             if (!book.coverUrl.isNullOrEmpty()) {
                 FileUtilsBase.delete(desktopResolveStoredRef(book.coverUrl!!).absolutePath)
@@ -501,7 +422,7 @@ class DesktopFileBookAccessor(
     /** 获取合法的文件后缀 (对齐 app 端: 复用 [UrlUtil.getSuffix], 含合法性校验 + "ext" 兜底)。 */
     override fun getUrlSuffix(name: String): String = UrlUtil.getSuffix(name)
 
-    /** 解析 bookUrl 为 [File] (与 LocalEpubResource.jvm.kt 的 resolveLocalFile 逻辑一致)。 */
+    /** 解析 bookUrl 为 [File]，委托 [resolveLocalBookFile]。 */
     private fun resolveLocalFile(bookUrl: String): File = resolveLocalBookFile(bookUrl)
 }
 
@@ -512,13 +433,10 @@ fun resolveLocalBookFile(bookUrl: String): File = desktopResolveStoredRef(bookUr
  * 桌面端启动早期注册 [FileBookProviders]。
  *
  * 调用时机: 桌面端 `main()` 中 (GUI 与命令行模式共用), 在任何 EpubFile / FileBook 调用之前。
- * 压缩/PDF 能力由调用方注入 (:desktop 传全量, 传 null 表示该能力不可用)。
+ * PDF 能力由调用方注入，传 null 表示该能力不可用。
  *
  * 模式参考 [io.legado.desktop.help.book.DesktopBookHelpAccessor] 的注册方式。
  */
-fun registerDesktopFileBookAccessor(
-    archiveSupport: DesktopArchiveSupport?,
-    pdfHandler: BaseFileBook?,
-) {
-    FileBookProviders.register(DesktopFileBookAccessor(archiveSupport, pdfHandler))
+fun registerDesktopFileBookAccessor(pdfHandler: BaseFileBook?) {
+    FileBookProviders.register(DesktopFileBookAccessor(pdfHandler))
 }
