@@ -22,6 +22,8 @@ import legado.ui.generated.resources.clear_webview_data_summary
 import legado.ui.generated.resources.click_book_open_read
 import legado.ui.generated.resources.click_book_open_read_summary
 import legado.ui.generated.resources.custom_page_key
+import legado.ui.generated.resources.default_concurrent_rate
+import legado.ui.generated.resources.default_concurrent_rate_s
 import legado.ui.generated.resources.default_home_page
 import legado.ui.generated.resources.default_home_page_value
 import legado.ui.generated.resources.ignore_audio_focus_summary
@@ -30,6 +32,8 @@ import legado.ui.generated.resources.language
 import legado.ui.generated.resources.language_value
 import legado.ui.generated.resources.close_to_tray_summary
 import legado.ui.generated.resources.close_to_tray_title
+import legado.ui.generated.resources.auto_pip_summary
+import legado.ui.generated.resources.auto_pip_title
 import legado.ui.generated.resources.pre_download
 import legado.ui.generated.resources.predictive_back_summary
 import legado.ui.generated.resources.predictive_back_title
@@ -88,11 +92,14 @@ fun OtherConfigScreen(
     onClearWebViewData: () -> Unit,
     onShrinkDatabase: () -> Unit,
     onThreadCount: () -> Unit,
+    onDefaultConcurrentRate: () -> Unit,
     onCustomPageKey: () -> Unit,
     /** 唤醒锁两项是否显示 (仅 Android 真持锁; 对照 PlatformCapabilities.wakeLockSupported) */
     showWakeLock: Boolean = false,
     /** Cronet 开关是否显示 (仅 Android 注册了 CronetProvider) */
     showCronet: Boolean = false,
+    /** 自动视频 PiP 开关是否显示 (Android 12+ 且设备支持 PiP) */
+    showAutoPip: Boolean = false,
     /** 预测式返回开关是否显示 (仅 Android 接了跟手通道) */
     showPredictiveBack: Boolean = false,
     /** 语言条目是否显示 (Android/desktop 能切, iOS/鸿蒙未接入) */
@@ -140,6 +147,8 @@ fun OtherConfigScreen(
     val titleBookTree = stringResource(Res.string.book_tree_uri_t)
     val titleCheckSource = stringResource(Res.string.check_source_config)
     val summaryCronet = stringResource(Res.string.pref_cronet_summary)
+    val titleAutoPip = stringResource(Res.string.auto_pip_title)
+    val summaryAutoPip = stringResource(Res.string.auto_pip_summary)
     val titlePreDownload = stringResource(Res.string.pre_download)
     val titleReplaceEnable = stringResource(Res.string.replace_enable_default_t)
     val summaryReplaceEnable = stringResource(Res.string.replace_enable_default_s)
@@ -159,6 +168,8 @@ fun OtherConfigScreen(
     val titleShrinkDatabase = stringResource(Res.string.shrink_database)
     val summaryShrinkDatabase = stringResource(Res.string.shrink_database_summary)
     val titleThreadCount = stringResource(Res.string.threads_num_title)
+    val titleDefaultConcurrentRate = stringResource(Res.string.default_concurrent_rate)
+    val summaryDefaultConcurrentRate = stringResource(Res.string.default_concurrent_rate_s)
     val titleProcessText = stringResource(Res.string.add_to_text_context_menu_t)
     val summaryProcessText = stringResource(Res.string.add_to_text_context_menu_s)
     val titleRecordLog = stringResource(Res.string.record_log)
@@ -263,6 +274,15 @@ fun OtherConfigScreen(
                     defaultValue = false,
                 )
             }
+            // 自动视频 PiP: 仅 Android 12+ 且设备支持 PiP 时显示
+            if (showAutoPip) {
+                switchPreference(
+                    prefKey = PreferKey.autoPip,
+                    title = titleAutoPip,
+                    summary = summaryAutoPip,
+                    defaultValue = false,
+                )
+            }
             preference(
                 title = titlePreDownload,
                 summary = preDownloadSummary,
@@ -337,6 +357,11 @@ fun OtherConfigScreen(
                 title = titleThreadCount,
                 summary = threadCountSummary,
                 onClick = onThreadCount,
+            )
+            preference(
+                title = titleDefaultConcurrentRate,
+                summary = summaryDefaultConcurrentRate,
+                onClick = onDefaultConcurrentRate,
             )
             // 文字操作菜单: 对应 Android PROCESS_TEXT activity-alias。
             // checked 读组件真实启用态而不是 pref (对照原版 onCreatePreferences 里
