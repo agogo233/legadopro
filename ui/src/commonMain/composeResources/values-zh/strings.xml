@@ -88,6 +88,7 @@
     <string name="speak_engine">朗读引擎</string>
     <string name="sys_tts_config">系统 TTS 设置</string>
     <string name="sys_tts_config_summary">打开系统 TTS 设置界面</string>
+    <string name="cannot_open_system_tts_settings">无法打开系统朗读设置</string>
     <string name="chapter_list">目录</string>
     <string name="bookmark">书签</string>
     <string name="export">导出</string>
@@ -136,7 +137,6 @@
     <string name="default_font">默认字体</string>
     <string name="other_folder">其它目录</string>
     <string name="system_typeface">系统内置字体样式</string>
-    <string name="font_scan_empty">未找到字体文件，可通过「其它目录」选择字体文件夹</string>
     <string name="bookshelf">书架</string>
     <string name="bookshelf_empty">书架还空着，先去搜索书籍或从发现里添加吧！</string>
     <string name="book_local">添加本地</string>
@@ -179,6 +179,7 @@
     <string name="enable_selection">启用所选</string>
     <string name="disable_selection">禁用所选</string>
     <string name="selection_to_top">置顶所选</string>
+    <string name="selection_unpin">取消置顶所选</string>
     <string name="selection_to_bottom">置底所选</string>
     <string name="export_selection">导出所选</string>
     <string name="book_info">书籍信息</string>
@@ -245,6 +246,7 @@
     <string name="audio_lyric_overlay_bilingual">原文和翻译</string>
     <string name="audio_lyric_overlay_original_only">只显示原文</string>
     <string name="audio_lyric_overlay_translation_preferred">优先显示翻译</string>
+    <string name="audio_lyric_overlay_show_next_line">显示下一句歌词</string>
     <string name="audio_lyric_overlay_width">宽度 %1$d dp</string>
     <string name="audio_lyric_overlay_font_size">字号 %1$d sp</string>
     <string name="audio_lyric_overlay_background_alpha">背景不透明度 %1$d%</string>
@@ -336,11 +338,29 @@
     <string name="auto_check_new_backup_t">自动检查新备份</string>
     <string name="only_latest_backup_s">本地备份仅保留最新备份文件</string>
     <string name="only_latest_backup_t">仅保留最新备份</string>
+    <string name="webdav_max_backup_count_t">备份保留数量</string>
+    <string name="webdav_max_backup_count_keep">保留 %1$d 份</string>
     <string name="restore">恢复</string>
     <string name="restore_ignore">恢复忽略列表</string>
     <string name="restore_ignore_summary">恢复时忽略一些内容不恢复，方便不同手机配置不同</string>
+    <string name="backup_content">备份内容</string>
+    <string name="backup_content_all">全部</string>
+    <string name="backup_content_selected">已选 %1$d/%2$d 项</string>
+    <string name="backup_category_bookshelf">书架与分组</string>
+    <string name="backup_category_bookmark">书签与高亮</string>
+    <string name="backup_category_read_record">阅读记录</string>
+    <string name="backup_category_book_source">书源</string>
+    <string name="backup_category_rules">替换与辅助规则</string>
+    <string name="backup_category_search_history">搜索历史</string>
+    <string name="backup_category_settings">应用与阅读设置</string>
+    <string name="backup_category_images">背景与封面图片</string>
     <string name="restore_summary">优先从 WebDav 恢复，长按从本地恢复</string>
     <string name="select_restore_file">选择恢复文件</string>
+    <string name="restore_mode_title">恢复模式</string>
+    <string name="restore_mode_merge">合并恢复</string>
+    <string name="restore_mode_merge_summary">合并备份数据，保留本机有而备份中没有的内容</string>
+    <string name="restore_mode_overwrite">覆盖恢复（删除本地多余项）</string>
+    <string name="restore_mode_overwrite_summary">用备份覆盖同项，并删除本机有而备份中没有的网络书、WebDav 文件书、分组与规则等（纯本地书不受影响）</string>
     <string name="set_local_password">设置本地密码</string>
     <string name="set_local_password_summary">本地密码用来对备份的敏感信息加密和解密,如需在不同设备之间同步,本地密码需一致.</string>
     <string name="web_dav_account">WebDav 账号</string>
@@ -357,6 +377,8 @@
     <string name="predictive_back_summary">Android 14 及以上生效。</string>
     <string name="user_agent">用户代理</string>
     <string name="threads_num_title">更新和搜索线程数（太多会卡顿）</string>
+    <string name="default_concurrent_rate">默认并发率</string>
+    <string name="default_concurrent_rate_s">书源未设置并发率时使用的并发率</string>
     <string name="clear_cache">清理缓存</string>
     <string name="clear_cache_summary">清除已下载书籍和字体缓存</string>
     <string name="clear_webview_data">清除 WebView 数据</string>
@@ -364,12 +386,13 @@
     <string name="shrink_database">压缩数据库</string>
     <string name="shrink_database_summary">减小数据库文件的大小</string>
     <string name="pref_cronet_summary">使用 Cronet 网络组件</string>
+    <string name="auto_pip_title">自动画中画</string>
+    <string name="auto_pip_summary">视频播放时返回主屏幕，自动进入画中画</string>
     <string name="server_config">服务器配置</string>
     <string name="create">新建</string>
     <string name="text_default">默认</string>
     <string name="name">名称</string>
     <string name="check_source_config">校验设置</string>
-    <string name="check_source_config_summary">校验超时:%1$s秒\n校验项:%2$s</string>
     <string name="check_source_timeout">单个书源校验超时（秒）</string>
     <string name="check_source_item">校验项目</string>
     <string name="cannot_empty">输入不能为空</string>
@@ -439,7 +462,6 @@
     <string name="bookshelf_px_0">按阅读时间</string>
     <string name="bookshelf_px_1">按更新时间</string>
     <string name="bookshelf_px_2">按书名</string>
-    <string name="bookshelf_px_3">手动排序</string>
     <string name="bookshelf_px_4">综合排序</string>
     <string name="bookshelf_px_5">按作者</string>
     <string name="theme_list">主题列表</string>
@@ -506,10 +528,9 @@
     <string name="explore_style">样式</string>
     <string name="explore_style_video">视频</string>
     <string name="home">主页</string>
-    <string name="home_manage">管理组件</string>
+    <string name="home_manage">栏目管理</string>
     <string name="home_more">更多</string>
-    <string name="home_tab_empty">此分组无组件，点击右上角+添加</string>
-    <string name="home_tab_manage">管理分组</string>
+    <string name="home_tab_empty">此分组无栏目，点击右上角+添加</string>
     <string name="my">我的</string>
     <string name="language">语言</string>
     <string name="add_to_text_context_menu_s">长按文字在操作菜单中显示阅读</string>
@@ -522,6 +543,8 @@
     <string name="sync_book_progress_t">同步阅读进度</string>
     <string name="sync_book_progress_plus_s">重新进入页面（息屏、后台返回等）或者网络变为可用时同步云端进度，同步新进度会询问</string>
     <string name="sync_book_progress_plus_t">同步增强</string>
+    <string name="sync_webdav_books_t">同步云端书籍</string>
+    <string name="sync_webdav_books_s">启动时，自动将 WebDav books 目录中的书籍导入书架</string>
     <string name="upload_to_remote">上传 WebDav</string>
     <string name="sort_by_size">大小排序</string>
     <string name="sort_by_time">时间排序</string>
@@ -752,6 +775,9 @@
     <string name="bookmark_content">内容</string>
     <string name="bookmark_note">备注内容</string>
     <string name="search_scope">搜索范围</string>
+    <string name="search_tags">标签</string>
+    <string name="search_tags_rule">搜索标签（searchTags）</string>
+    <string name="delete_tag">删除标签 %1$s</string>
     <string name="source_variable_tab">源变量</string>
     <string name="book_variable_tab">书籍变量</string>
     <string name="variable_key">变量名</string>
@@ -764,7 +790,6 @@
     <string name="book_sort_reading_time">按阅读时间</string>
     <string name="book_sort_update_time">按更新时间</string>
     <string name="book_sort_name">按书名</string>
-    <string name="book_sort_manual">手动排序</string>
     <string name="book_sort_comprehensive">综合排序</string>
     <string name="book_sort_author">按作者</string>
     <string name="txt_toc_rule_edit_name">名称</string>
@@ -1029,7 +1054,8 @@
 %1$s</string>
     <string name="desktop_cookie_set_error">桌面端设置 cookie 出错 domain=%1$s cookie=%2$s</string>
     <string name="download_jslib_failed">下载jsLib-%1$s失败</string>
-    <string name="native_book_format_not_supported">iOS/鸿蒙端暂不支持解析 %1$s 格式本地书 (pdf/cbz 解析器未下沉)</string>
+    <string name="upload_url_not_configured">上传url未配置</string>
+    <string name="download_url_rule_not_configured">下载地址规则未配置</string>
     <string name="upload_failed_with_body">上传失败,%1$s</string>
     <string name="upload_compress_failed_with_name">压缩失败,%1$s</string>
     <string name="desktop_backstage_webview_unsupported">桌面端不支持 BackstageWebView (依赖 android.webkit.WebView), 请改用 HTTP 路径或选用不依赖 webView 的书源</string>
@@ -1064,7 +1090,10 @@
     <string name="import_bookshelf">导入书单</string>
     <string name="importing_book">导入中...</string>
     <string name="url_import">URL 导入</string>
+    <string name="upload_url_empty">上传Url不能为空</string>
+    <string name="download_url_rule_empty">下载Url规则不能为空</string>
     <string name="summary_empty">注释不能为空</string>
+    <string name="copy_rule_failed">复制规则失败</string>
     <string name="clear_all_cache_failed">清缓存失败
 %1$s</string>
     <string name="shrink_database_failed">收缩数据库失败
@@ -1078,9 +1107,9 @@
     <string name="home_style_infinite_grid">瀑布网格</string>
     <string name="home_style_cover_row">横向封面</string>
     <string name="home_style">样式</string>
-    <string name="home_add_section">添加组件</string>
-    <string name="home_edit_section">编辑组件</string>
-    <string name="home_section_title">组件标题</string>
+    <string name="home_add_section">添加栏目</string>
+    <string name="home_edit_section">编辑栏目</string>
+    <string name="home_section_title">栏目标题</string>
     <string name="home_select_source">选择书源</string>
     <string name="home_select_category">选择分类</string>
     <string name="home_pick_favorite">从收藏中选取</string>
@@ -1094,11 +1123,11 @@
     <string name="home_tab_edit">编辑分组</string>
     <string name="home_tab_title">分组名称</string>
     <string name="home_tab_name_duplicate">分组名称已存在</string>
-    <string name="home_tab_section_count">%1$d 个组件</string>
+    <string name="home_tab_section_count">%1$d 个栏目</string>
     <string name="home_tab_delete_confirm">删除分组"%1$s"？</string>
-    <string name="home_tab_delete_confirm_with_sections">分组"%1$s"包含%2$d个组件，将一并删除</string>
-    <string name="home_manage_for_tab">管理"%1$s"组件</string>
-    <string name="home_manage_empty">此分组无组件，点击右上角+添加</string>
+    <string name="home_tab_delete_confirm_with_sections">分组"%1$s"包含%2$d个栏目，将一并删除</string>
+    <string name="home_manage_for_tab">管理"%1$s"栏目</string>
+    <string name="home_add_pick_explore">从书源发现分类中选取</string>
     <string name="load_default_http_tts_failed">加载默认 HttpTTS 失败
 %1$s</string>
     <string name="webdav_sync_progress_failed">WebDav 同步阅读进度失败
@@ -1323,7 +1352,7 @@ Windows: winget install shinchiro.mpv 或 scoop install mpv,
     <string name="toc_updateing">更新目录中</string>
     <string name="webdav_application_authorization_error">webDav应用验证失败</string>
     <string name="replace_rule_invalid">替换规则为空或者不满足正则表达式要求</string>
-    <string name="thread_count">线程数</string>
+    <string name="thread_count">线程数与并发率</string>
     <string name="delete_book_file">删除源文件</string>
     <string name="cloud_progress_exceeds_current">云端进度超过当前进度，是否同步？</string>
     <string name="reply_review_to">回复: %1$s</string>
@@ -1359,6 +1388,7 @@ Windows: winget install shinchiro.mpv 或 scoop install mpv,
     <string name="picture_in_picture">画中画</string>
     <string name="import_default_rule">导入默认规则</string>
     <string name="upload_url">上传 URL</string>
+    <string name="is_compress">是否压缩</string>
     <string name="test">测试</string>
     <string name="summary">注释</string>
     <string name="import_str">导入</string>
@@ -1383,8 +1413,6 @@ Windows: winget install shinchiro.mpv 或 scoop install mpv,
     <string name="share_layout">共用布局</string>
     <string name="share_selected_source">分享选中源</string>
     <string name="source_edit_max_line_summary">%s,设置行数小于屏幕可显示的最大行数可以更方便的滑动到其他的字段进行编辑</string>
-    <string name="source_filter_rule_delete_all_confirm">删除全部筛选规则？</string>
-    <string name="source_filter_rule_empty">还没有筛选规则，点右上角 + 添加</string>
     <string name="style_name">样式名称：</string>
     <string name="sure_clear_search_history">是否确认清除所有搜索历史记录</string>
     <string name="system_tts">系统 TTS</string>
@@ -1394,6 +1422,7 @@ Windows: winget install shinchiro.mpv 或 scoop install mpv,
     <string name="text_font">字体</string>
     <string name="text_font_weight_converter">文章字重切换</string>
     <string name="text_indent">缩进</string>
+    <string name="text_indent_level">缩进%1$d</string>
     <string name="text_letter_spacing">字距</string>
     <string name="text_underline">文字下划线</string>
     <string name="threads_num">当前线程数 %s</string>
@@ -1607,9 +1636,11 @@ Windows: winget install shinchiro.mpv 或 scoop install mpv,
     <string name="screen_portrait">竖向</string>
     <string name="screen_unspecified">跟随系统</string>
     <string name="can_not_open">无法打开</string>
+    <string name="is_latest_version">已是最新版本</string>
     <string name="img_cover">封面</string>
     <string name="book">书</string>
     <string name="welcome">启动页</string>
+    <string name="download_start">开始下载</string>
     <string name="import_select_book">导入选择书籍</string>
     <string name="start_read">开始阅读</string>
     <string name="content">内容</string>
@@ -1706,12 +1737,10 @@ Windows: winget install shinchiro.mpv 或 scoop install mpv,
     <string name="default_version">当前</string>
     <string name="official_version">正式版</string>
     <string name="beta_release_version">测试版</string>
-    <string name="beta_releaseA_version">共存版</string>
     <string name="read_aloud_read_phone_state_permission_rationale">阅读需要读取手机状态实现来电期间暂停朗读功能</string>
     <string name="sys_image_picker">系统图片选择器</string>
     <string name="source_filter_rule_filtered_count">筛除 %1$d 本</string>
     <string name="explore_style_normal">普通</string>
-    <string name="explore_option_invalidated">选项已变化，请刷新或重新选择</string>
     <string name="home_source_invalid">书源无效</string>
     <string name="bottom_nav_items_order">底栏项目顺序</string>
     <string name="debug_error">调试错误</string>
@@ -1730,7 +1759,6 @@ Windows: winget install shinchiro.mpv 或 scoop install mpv,
         <item>按阅读时间</item>
         <item>按更新时间</item>
         <item>按书名</item>
-        <item>手动排序</item>
         <item>综合排序</item>
         <item>按作者</item>
     </string-array>
@@ -1809,6 +1837,17 @@ Windows: winget install shinchiro.mpv 或 scoop install mpv,
     <string name="tvbox_searchable">可搜索</string>
     <string name="tvbox_filterable">可筛选</string>
     <string name="tvbox_jars">Spider 脚本包</string>
+    <string name="compat_pack_section">兼容包</string>
+    <string name="compat_pack_install">安装</string>
+    <string name="compat_pack_update">更新</string>
+    <string name="compat_pack_uninstall">卸载</string>
+    <string name="compat_pack_installed">已安装</string>
+    <string name="compat_pack_downloading">正在下载…</string>
+    <string name="compat_pack_download_progress">已下载 %1$d / %2$d 字节</string>
+    <string name="compat_pack_restart_required">重启后生效</string>
+    <string name="compat_pack_install_request_title">缺少运行时</string>
+    <string name="compat_pack_install_request_message">尚未安装 %1$s 运行时。现在安装吗？安装后需重启应用；当前操作不会自动重试。</string>
+    <string name="compat_pack_remove_confirm">确认卸载 %1$s？重启应用后生效。</string>
     <string name="tvbox_jar_idle">未下载</string>
     <string name="tvbox_jar_loading">下载装载中</string>
     <string name="tvbox_jar_ready">已就绪</string>
@@ -1834,4 +1873,14 @@ Windows: winget install shinchiro.mpv 或 scoop install mpv,
     <string name="dialog_preview_group_dialog">对话框</string>
     <string name="dialog_preview_group_sheet">底部弹层</string>
     <string name="dialog_preview_group_base">基础形制</string>
+    <string name="beta_releaseA_version">共存版</string>
+    <string name="book_sort_manual">手动排序</string>
+    <string name="bookshelf_px_3">手动排序</string>
+    <string name="check_source_config_summary">校验超时:%1$s秒\n校验项:%2$s</string>
+    <string name="font_scan_empty">未找到字体文件，可通过「其它目录」选择字体文件夹</string>
+    <string name="home_manage_empty">此分组无组件，点击右上角+添加</string>
+    <string name="home_tab_manage">管理分组</string>
+    <string name="native_book_format_not_supported">iOS/鸿蒙端暂不支持解析 %1$s 格式本地书 (pdf/cbz 解析器未下沉)</string>
+    <string name="source_filter_rule_delete_all_confirm">删除全部筛选规则？</string>
+    <string name="source_filter_rule_empty">还没有筛选规则，点右上角 + 添加</string>
 </resources>

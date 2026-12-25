@@ -16,6 +16,7 @@ import io.legado.app.utils.isContentScheme
 import io.legado.app.utils.openInputStream
 import io.legado.app.utils.printOnDebug
 import io.legado.app.utils.toastOnUi
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers.Main
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -38,8 +39,8 @@ object Restore {
         RestoreShared.restoreFromZip(uri.toString())
     }
 
-    suspend fun restoreLocked(path: String) {
-        RestoreShared.restoreLocked(path)
+    suspend fun restoreLocked(path: String, mode: RestoreMode = RestoreMode.MERGE) {
+        RestoreShared.restoreLocked(path, mode)
     }
 
     /**
@@ -88,7 +89,7 @@ object Restore {
         val xmlFile = File(dirPath, "config.xml")
         if (!xmlFile.exists()) return null
         val configMap = mutableMapOf<String, Any?>()
-        kotlin.runCatching {
+        try {
             // use 包裹: XmlPullParser 不会关闭输入流, 异常/正常路径都保证释放 fd
             xmlFile.inputStream().use { input ->
                 val factory = XmlPullParserFactory.newInstance()
@@ -132,8 +133,10 @@ object Restore {
                     eventType = parser.next()
                 }
             }
-        }.onFailure {
-            it.printOnDebug()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            e.printOnDebug()
         }
         return configMap
     }
