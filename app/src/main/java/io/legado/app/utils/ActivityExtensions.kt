@@ -200,13 +200,3 @@ fun Activity.toggleSystemBar(show: Boolean) {
 }
 
 /////以下方法需要在View完全被绘制出来之后调用，否则判断不了,在比如 onWindowFocusChanged（）方法中可以得到正确的结果/////
-
-/**
- * 显示目录help下的帮助文档
- * 帮助文档对话框已下沉 shared (HelpDialog): 经 help Overlay 读 web/help/md/{fileName}.md 渲染
- */
-fun AppCompatActivity.showHelp(fileName: String) {
-    AppNavigatorProviders.get().showOverlay(
-        AppOverlay.Dialog(key = "help", payload = fileName)
-    )
-}
